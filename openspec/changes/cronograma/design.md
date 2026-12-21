@@ -2,7 +2,7 @@
 
 ## Context
 
-O workspace contém apenas a estrutura OpenSpec: não há código de aplicação, gerenciador de pacotes, testes ou build. Esta mudança inicia o app do zero. As restrições que moldam a solução vêm do `proposal.md` e das specs: interface em pt-BR, uso local sem conta ou backend, dados persistidos apenas no navegador, timer configurável com alarme e pausa de emergência, e execução por `docker compose up` servindo o app em `http://localhost:8080`.
+O workspace contém apenas a estrutura OpenSpec: não há código de aplicação, gerenciador de pacotes, testes ou build. Esta mudança inicia o app do zero. As restrições que moldam a solução vêm do `proposal.md` e das specs: interface em pt-BR, uso local sem conta ou backend, dados persistidos apenas no navegador, timer configurável com alarme e pausa de emergência, e execução por `docker compose up` servindo o app em `http://localhost:8080`. O visual e a composição dos componentes seguem o design system do TailAdmin (https://tailadmin.com/components), reproduzido localmente sem dependência de CDN ou de serviços externos.
 
 ## Goals / Non-Goals
 
@@ -10,20 +10,21 @@ O workspace contém apenas a estrutura OpenSpec: não há código de aplicação
 - Aplicação web de página única, construída como ativos estáticos e servida por um container, sem lógica de servidor em tempo de execução.
 - Motor de timer e cálculos de horas líquidas determinísticos e testáveis separadamente da interface.
 - Persistência local versionada, resistente a recarregamentos e sem envio de dados para fora do navegador.
-- Interface responsiva em pt-BR, utilizável em desktop e celular.
+- Interface responsiva em pt-BR baseada nos componentes do TailAdmin, com alternância entre modo claro e escuro persistida no navegador.
 
 **Non-Goals:**
 - Contas, autenticação, multiusuário, sincronização, nuvem ou banco de dados no servidor.
 - Metas com janela semanal/periódica ou reset automático; o progresso usa o total acumulado da disciplina.
 - Exportação/importação de dados, compartilhamento, aplicativos nativos e notificações fora da página aberta.
 - Edição ou exclusão de registros históricos de sessões.
+- Temas personalizáveis além de claro e escuro, ou paletas de cores escolhidas pelo usuário.
 
 ## Decisions
 
-### 1. Stack: React + TypeScript + Vite, com build estático
-SPA em React com TypeScript, empacotada pelo Vite e servida como arquivos estáticos. TypeScript dá segurança ao modelo de domínio (timer, segundos, presets) e o Vite mantém o build simples e rápido. Alternativas descartadas: JavaScript puro (mais estado manual e propenso a erro), Next.js (SSR/backend desnecessários para um app local), frameworks com runtime de servidor (contrariam a restrição de app estático local).
+### 1. Stack: React + TypeScript + Vite + Tailwind CSS, com build estático
+SPA em React com TypeScript, empacotada pelo Vite e servida como arquivos estáticos. TypeScript dá segurança ao modelo de domínio (timer, segundos, presets) e o Vite mantém o build simples e rápido. O estilo usa Tailwind CSS v4 (via `@tailwindcss/vite`), mesma base do TailAdmin: os tokens de tema ficam em CSS (`@theme`) e o build gera apenas CSS estático, sem runtime de estilo. Alternativas descartadas: JavaScript puro (mais estado manual e propenso a erro), Next.js (SSR/backend desnecessários para um app local), frameworks com runtime de servidor (contrariam a restrição de app estático local) e bibliotecas de componentes prontas como MUI ou Ant Design (peso e identidade visual distantes da referência TailAdmin).
 
-A navegação usa estado interno (abas), sem rotas de servidor. Testes de lógica com Vitest e testes de componentes/fluxos críticos com React Testing Library.
+A navegação usa estado interno (seções da barra lateral), sem rotas de servidor. Testes de lógica com Vitest e testes de componentes/fluxos críticos com React Testing Library.
 
 ### 2. Modelo de dados e persistência local
 Entidades principais, todas com IDs gerados localmente:
@@ -34,9 +35,11 @@ Entidades principais, todas com IDs gerados localmente:
 - `TimerPreset`: `focusMinutes`, `breakMinutes`, `pauses`.
 - `AppState`: `schemaVersion`, disciplinas, grade, metas, registros e um eventual snapshot de sessão ativa.
 
-Persistência em `localStorage`, em uma única chave namespaced com JSON versionado. Escolha por simplicidade, sincronismo e volume pequeno (texto e segundos); IndexedDB seria complexidade desnecessária para o MVP. O estado é carregado na inicialização, validado/migrado por `schemaVersion` e salvo a cada alteração. Se o JSON estiver corrompido, os dados brutos são preservados em uma chave de backup e o app inicia vazio com aviso em pt-BR, evitando sobrescrever dados irrecuperáveis.
+Persistência em `localStorage`, em uma única chave namespaced com JSON versionado para os dados do app. Escolha por simplicidade, sincronismo e volume pequeno (texto e segundos); IndexedDB seria complexidade desnecessária para o MVP. O estado é carregado na inicialização, validado/migrado por `schemaVersion` e salvo a cada alteração. Se o JSON estiver corrompido, os dados brutos são preservados em uma chave de backup e o app inicia vazio com aviso em pt-BR, evitando sobrescrever dados irrecuperáveis.
 
 Os registros guardam snapshots de `disciplineName` e `subtopicName`, de modo que remover ou renomear disciplinas não altere o histórico. A data local (`localDate`) é gravada no início da sessão, garantindo que sessões que atravessam a meia-noite continuem atribuídas ao dia de início e não mudem com fuso horário posterior.
+
+A preferência de tema não faz parte do `AppState`: fica em chave própria (`cronograma:tema`, valores `claro` | `escuro`), fora do versionamento de domínio, para não se perder em backup/migração do estado nem interferir nos dados do app.
 
 ### 3. Motor do timer baseado em timestamps
 O timer não conta ticks de `setInterval`. Cada fase guarda seu instante de início e duração; o tempo restante é derivado de `Date.now()` a cada atualização de tela (intervalo de ~250 ms apenas para renderização). Isso evita deriva e permite recuperar o estado correto quando a aba fica em segundo plano.
@@ -57,15 +60,29 @@ A formatação para o usuário é `Xh YYmin` (segundos não exibidos), mantendo 
 
 Os totais são derivados do estado (seletores memoizados) e recalculados a cada novo registro, sem depender de recarregar a página.
 
-### 6. Estrutura de interface
-Três áreas principais, em abas:
-- **Planejamento**: disciplinas e subtópicos, grade semanal e metas com progresso.
-- **Estudar**: seleção de disciplina/subtópico, edição do preset, início, timer em execução, pausa de emergência e encerramento.
-- **Registros**: total geral do dia (com seletor de data, padrão hoje), totais por disciplina e histórico de sessões.
+### 6. Estrutura de interface e design system baseado no TailAdmin
+A referência de design é a biblioteca de componentes do TailAdmin (https://tailadmin.com/components), usada como guia de linguagem visual e de composição: shell de painel com barra lateral, cabeçalho fixo e área de conteúdo; cards; formulários; tabelas; badges; alertas; modais; abas; barras de progresso; notificações; estados vazios; e grade semanal inspirada na visão de semana do calendário. O TailAdmin é apenas referência: nenhum script, fonte ou CSS do site é carregado, e seus padrões são reimplementados como componentes React próprios com Tailwind, garantindo funcionamento offline e cumprindo a spec de ausência de serviços externos.
 
-A interface é responsiva (uma coluna no celular, duas no desktop quando fizer sentido), sem fontes, ícones ou CDNs externos: usa font stack do sistema e ícones SVG embutidos, garantindo funcionamento sem rede após o carregamento e mantendo todos os textos em pt-BR. Validações exibem mensagens em pt-BR junto ao campo ou à ação afetada.
+**Shell e navegação.** As três áreas — **Planejamento**, **Estudar** e **Registros** — ficam na barra lateral com ícones SVG embutidos e item ativo destacado em `brand-500`. Em telas `lg` (≥1024px) a barra é fixa à esquerda (~272px); em telas menores ela vira gaveta off-canvas aberta por um botão hambúrguer no cabeçalho, com fundo escurecido, fechando ao clicar fora, pressionar Esc ou escolher uma seção. O cabeçalho é fixo no topo com o título da seção e o controle de tema; o conteúdo principal usa largura máxima centralizada e espaçamento responsivo. Um link "Pular para o conteúdo" e marcos semânticos (`aside`, `nav`, `header`, `main`) garantem navegação por teclado e leitor de tela.
 
-### 7. Container e execução
+**Tokens visuais.** A cor de marca é a escala azul do TailAdmin centrada em `brand-500` (`#465FFF`), usada em ações primárias, item ativo, anéis de foco e progresso. Superfícies e textos usam a escala `gray` do Tailwind: no claro, fundo `gray-50`, cards brancos com borda `gray-200` e sombra sutil; no escuro, fundo `gray-900`, cards `gray-800`/`white/3` com borda `gray-800` e textos `gray-100`/`white/90`, com textos secundários em `gray-500` (claro) e `gray-400` (escuro). Cores semânticas (sucesso, atenção, erro, informação) seguem os tons do TailAdmin e nunca são o único indicador de estado: sempre vêm acompanhadas de texto e/ou ícone. Cards usam `rounded-2xl`, campos e abas `rounded-lg`, botões `rounded-[10px]`. A tipografia é a Outfit do TailAdmin, empacotada localmente via `@fontsource` (self-hosted, sem CDN, com fallback `system-ui`); contadores e totais usam `tabular-nums`.
+
+**Componentes por área.**
+- **Planejamento**: abas no estilo pílula do TailAdmin ("Disciplinas", "Grade semanal", "Metas"); formulários com rótulo acima, mensagem de erro em pt-BR junto ao campo (`aria-invalid`, `aria-describedby`) e botões primário/secundário; switch para habilitar subtópicos; grade semanal inspirada na visão de semana do calendário (7 colunas no desktop, lista por dia no celular); listas em cards/tabela com ações de editar e remover; metas em cards com barra de progresso e badge de estado ("Atingida", "Prazo vencido"); estados vazios com chamada para ação; confirmação de remoção em modal.
+- **Estudar**: card de preparação com seleção de disciplina, subtópico (quando houver) e preset validado; card do timer com contagem regressiva grande em `tabular-nums`, badge de fase ("Foco"/"Intervalo"), barra de progresso do bloco e indicador "Bloco X de Y"; botão primário de iniciar, botão de pausa de emergência com destaque de atenção que alterna para "Retomar" e botão de encerramento; estado congelado realçado com alerta; transições de fase e bloqueio de áudio comunicados também por alerta/notificação visual com `aria-live`.
+- **Registros**: cards de resumo (total geral do dia e totais por disciplina), seletor de data no cabeçalho da seção, tabela de histórico de sessões no desktop (cards empilhados no celular) com badges de status ("Concluída" em sucesso, "Interrompida" em atenção); estado vazio para dia sem estudo.
+- **Feedback transversal**: alertas inline para JSON corrompido, limite do `localStorage` e áudio bloqueado; notificações temporárias para confirmar salvamentos; modais de confirmação para remoções; estados vazios ilustrados com SVG embutido.
+
+**Responsividade e acessibilidade.** Abordagem mobile-first: uma coluna no celular e duas colunas no desktop quando fizer sentido (ex.: timer ao lado do resumo da sessão; cards de resumo em grade). Tabelas roláveis horizontalmente ou convertidas em cards no celular e alvos de toque com pelo menos 44px. Anéis de foco visíveis na cor de marca, contraste AA nos dois temas, `aria-current` no item ativo, `aria-live="polite"` apenas para transições de fase e avisos (nunca a cada segundo do timer), modais baseados em `<dialog>` nativo e respeito a `prefers-reduced-motion`.
+
+### 7. Tema claro e escuro
+O app oferece alternância explícita entre tema claro e escuro por um botão no cabeçalho, visível em todas as seções e tamanhos de tela, com ícone SVG de sol/lua embutido e rótulo acessível em pt-BR ("Ativar modo escuro" / "Ativar modo claro"). O tema se aplica a toda a interface — shell, cards, formulários, tabelas, badges, alertas, modais, estados vazios e barras de progresso — sem recarregar a página nem interromper uma sessão ativa.
+
+A estratégia é a do TailAdmin no Tailwind v4: variante `dark` baseada em classe (`@custom-variant dark (&:where(.dark, .dark *));`), com a classe `dark` aplicada em `<html>` e `color-scheme` ajustado para que controles nativos, seletores de data e barras de rolagem acompanhem o tema. Todos os componentes consomem tokens semânticos com variantes `dark:`; nenhum componente fixa cor fora dos tokens.
+
+Na primeira visita, sem preferência salva, o tema inicial segue `prefers-color-scheme` do sistema (e acompanha mudanças do sistema enquanto o usuário não escolher manualmente). Ao alternar, a escolha vira preferência explícita e é gravada em `cronograma:tema`; se o `localStorage` estiver indisponível, o tema continua funcionando em memória com o padrão do sistema. Para evitar piscar o tema errado ao carregar, um pequeno script inline no `<head>` do `index.html` lê a preferência e aplica `dark` em `<html>` antes da primeira pintura; o estado do React apenas mantém o controle sincronizado. A preferência de tema não entra no `AppState` nem é enviada a lugar algum.
+
+### 8. Container e execução
 `Dockerfile` multi-stage:
 1. Build em `node:22-alpine`, com `npm ci` e `npm run build`.
 2. Runtime em `nginx:alpine`, servindo os ativos gerados, com fallback de SPA para `index.html` e cache para ativos com hash.
@@ -83,7 +100,10 @@ A interface é responsiva (uma coluna no celular, duas no desktop quando fizer s
 - **Metas apenas acumuladas**: não há reset semanal nem período de vigência; o progresso considera todo o histórico da disciplina. → decisão explícita do MVP; uma mudança futura pode introduzir metas periódicas.
 - **Uma meta por disciplina**: simplifica o modelo e a interface; múltiplas metas simultâneas ficam para evolução futura.
 - **Disciplina removida com histórico**: registros e totais históricos permanecem, usando os nomes gravados nos snapshots. → evita perda de dados e mantém os totais gerais corretos.
+- **Flash de tema e divergência com o sistema**: aplicar o tema só depois da montagem do React faria a página piscar no tema errado. → script inline no `<head>` aplica a classe antes da primeira pintura e, sem preferência salva, o app segue `prefers-color-scheme`; a preferência fica em chave própria, isolada do `AppState`.
+- **Contraste de estados no modo escuro**: badges, alertas, foco do timer e erros de formulário podem perder legibilidade no fundo escuro. → tokens semânticos com pares claro/escuro, estado nunca indicado só por cor e verificação de contraste AA nos dois temas no roteiro de aceitação.
+- **TailAdmin como dependência acidental**: carregar CDN, fonte remota ou script do template quebraria o funcionamento offline e a spec de ausência de serviços externos. → o TailAdmin é só referência de design; tokens e componentes são próprios, compilados no bundle, e o app não faz requisições externas.
 
 ## Migration Plan
 
-Projeto greenfield: não há dados ou código a migrar. A entrega consiste em construir a imagem e iniciar com `docker compose up`. Atualizações futuras usam `schemaVersion` no JSON local e uma função de migração; versões não reconhecidas preservam o JSON bruto em backup e avisam o usuário. Rollback: `docker compose down`, retornar o código à versão anterior e executar `docker compose up --build`; os dados continuam no navegador e só são afetados se o esquema local mudar. Testes: `npm test` para lógica/componentes, `npm run build` para o build e uma verificação de fumaça do container em `http://localhost:8080`.
+Projeto greenfield: não há dados ou código a migrar. A entrega consiste em construir a imagem e iniciar com `docker compose up`. Atualizações futuras usam `schemaVersion` no JSON local e uma função de migração; versões não reconhecidas preservam o JSON bruto em backup e avisam o usuário. Rollback: `docker compose down`, retornar o código à versão anterior e executar `docker compose up --build`; os dados continuam no navegador e só são afetados se o esquema local mudar. A preferência de tema usa chave própria sem versionamento; limpá-la apenas restaura o tema do sistema, sem afetar os dados do app. Testes: `npm test` para lógica/componentes (incluindo alternância e persistência do tema), `npm run build` para o build e uma verificação de fumaça do container em `http://localhost:8080`.

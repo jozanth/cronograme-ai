@@ -7,6 +7,7 @@ Estudantes organizam seus estudos em ferramentas dispersas e não têm um regist
 ## What Changes
 
 - Criar uma aplicação web em pt-BR, de uso local no navegador, sem conta nem backend, executada integralmente via Docker (`docker compose up` sobe um container que serve o build de produção em `http://localhost:8080`, sem exigir Node no host).
+- **Interface baseada no TailAdmin com tema claro e escuro**: layout de painel responsivo (barra lateral, cabeçalho e área de conteúdo) e componentes inspirados nos componentes do TailAdmin, com alternância entre modo claro e escuro persistida no navegador.
 - Planejamento personalizável do estudo:
   - **Grade semanal**: dia/horário -> disciplina.
   - **Metas por disciplina**: carga horária e/ou prazo.
@@ -52,3 +53,4 @@ Nenhuma (projeto greenfield, sem capacidades existentes).
 - Aplicativos nativos mobile ou desktop.
 - Notificações fora da página aberta (ex.: push do sistema operacional).
 - Compartilhamento, exportação/importação de dados e integrações com terceiros (calendários, LMS etc.).
+- Personalização de tema além da alternância entre modo claro e escuro.

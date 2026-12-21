@@ -32,8 +32,27 @@ Toda a interface do app SHALL ser exibida em português do Brasil, incluindo tí
 - **WHEN** uma validação impede uma ação do usuário
 - **THEN** a mensagem exibida está em português do Brasil
 
+### Requirement: Alternância entre tema claro e escuro
+O sistema SHALL oferecer um controle acessível para alternar entre o tema claro e o tema escuro em qualquer tela, aplicando o tema escolhido a toda a interface, e SHALL persistir essa preferência no navegador.
+
+#### Scenario: Alternar para o modo escuro
+- **WHEN** o usuário aciona o controle de tema estando no modo claro
+- **THEN** toda a interface passa a exibir o tema escuro e o controle indica a opção de voltar ao modo claro
+
+#### Scenario: Alternar para o modo claro
+- **WHEN** o usuário aciona o controle de tema estando no modo escuro
+- **THEN** toda a interface passa a exibir o tema claro e o controle indica a opção de voltar ao modo escuro
+
+#### Scenario: Preservar a preferência de tema ao recarregar
+- **WHEN** o usuário escolhe um tema e recarrega a página no mesmo navegador
+- **THEN** a interface é exibida no tema escolhido, sem exigir nova seleção
+
+#### Scenario: Tema inicial sem preferência salva
+- **WHEN** o usuário abre o app em um navegador sem preferência de tema salva
+- **THEN** o tema claro ou escuro é escolhido conforme a preferência do sistema operacional e pode ser alterado pelo controle
+
 ### Requirement: Persistência local no navegador
-O sistema SHALL persistir disciplinas, subtópicos, grade semanal, metas, presets e registros de sessão exclusivamente no navegador do usuário, mantendo os dados após recarregar a página ou recriar o container.
+O sistema SHALL persistir disciplinas, subtópicos, grade semanal, metas, presets, registros de sessão e a preferência de tema exclusivamente no navegador do usuário, mantendo os dados após recarregar a página ou recriar o container.
 
 #### Scenario: Preservar dados ao recarregar a página
 - **WHEN** o usuário recarrega a página no mesmo navegador
