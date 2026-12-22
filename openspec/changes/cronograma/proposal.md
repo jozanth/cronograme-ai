@@ -23,7 +23,7 @@ Estudantes organizam seus estudos em ferramentas dispersas e não têm um regist
   - **Por disciplina**: total acumulado da disciplina.
   - **Geral do dia**: soma das horas líquidas de todas as disciplinas estudadas no dia (dia calendário local).
   - Sessão interrompida antes do fim contabiliza o foco já cumprido (parcial).
-- **Persistência local**: todos os dados ficam no armazenamento do navegador, sem servidor de dados nem volume no container.
+- **Persistência local**: todos os dados ficam em um banco SQLite no navegador (WASM), armazenado localmente no navegador, sem servidor de dados nem volume no container.
 - **Execução via Docker**: `Dockerfile` e `docker-compose.yml` entregues junto com a aplicação; um único comando sobe o app pronto para uso.
 
 ## Capabilities
@@ -33,7 +33,7 @@ Estudantes organizam seus estudos em ferramentas dispersas e não têm um regist
 - `cronograma-planejamento`: cadastro de disciplinas e subtópicos opcionais, grade semanal (dia/horário -> disciplina) e metas por disciplina (carga horária e/ou prazo), com edição e remoção local.
 - `timer-sessao`: preset de timer por disciplina (último configurado), seleção de disciplina/subtópico antes de iniciar, contagem de foco e intervalos com alarmes, pausa de emergência e encerramento da sessão.
 - `registro-horas`: registro automático das sessões estudadas e cálculo/exibição de horas líquidas por disciplina e gerais do dia.
-- `execucao-local-docker`: aplicação web local em pt-BR servida por um container via `docker compose up`, com dados persistidos exclusivamente no navegador.
+- `execucao-local-docker`: aplicação web local em pt-BR servida por um container via `docker compose up`, com dados persistidos exclusivamente no navegador (SQLite WASM).
 
 ### Modified Capabilities
 
