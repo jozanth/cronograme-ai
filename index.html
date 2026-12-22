@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Cronograma de estudos local com planejamento semanal, timer com alarme e registro de horas líquidas."
+    />
+    <title>Cronograma de Estudos</title>
+    <script>
+      (function () {
+        var root = document.documentElement;
+        function apply(dark) {
+          root.classList.toggle('dark', dark);
+          root.style.colorScheme = dark ? 'dark' : 'light';
+        }
+        try {
+          var saved = window.localStorage.getItem('cronograma:tema');
+          if (saved === 'escuro' || saved === 'claro') {
+            apply(saved === 'escuro');
+            return;
+          }
+        } catch (error) {
+          // localStorage indisponível: segue a preferência do sistema.
+        }
+        try {
+          var prefersDark =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          apply(!!prefersDark);
+        } catch (error) {
+          apply(false);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,15 @@
+node_modules
+dist
+dist-ssr
+coverage
+.vite
+.git
+.gitignore
+*.log
+*.local
+cronograme-ai-v2
+openspec
+scripts
+README.md
+SKILL.md
+AGENTS.md
