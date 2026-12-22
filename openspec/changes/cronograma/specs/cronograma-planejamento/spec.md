@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Permitir que o usuário organize seus estudos em disciplinas (com ou sem subtópicos), monte uma grade semanal personalizável e defina metas de carga horária e/ou prazo por disciplina, com edição e remoção locais.
+Permitir que o usuário organize seus estudos em disciplinas (com ou sem subtópicos), monte uma grade semanal personalizável e defina metas de carga horária e/ou prazo por disciplina inteira ou por subtópicos, com edição, remoção em cascata e confirmação com modal de sucesso em todas as remoções.
 
 ## ADDED Requirements
 
@@ -26,11 +26,11 @@ O sistema SHALL permitir criar e editar disciplinas com nome obrigatório, não 
 - **THEN** o novo nome passa a ser exibido na lista de disciplinas, na grade, nas metas e no timer
 
 ### Requirement: Remoção de disciplina
-O sistema SHALL permitir remover uma disciplina cadastrada. Ao remover, a disciplina, seus subtópicos, suas entradas na grade, sua meta e seu preset MUST ser excluídos; os registros de sessões já gravados MUST ser preservados.
+O sistema SHALL permitir remover uma disciplina cadastrada. Após a confirmação, a disciplina, seus subtópicos, suas entradas na grade, todas as suas metas e seu preset MUST ser excluídos; os registros de sessões já gravados MUST ser preservados.
 
 #### Scenario: Remover disciplina
 - **WHEN** o usuário confirma a remoção de uma disciplina
-- **THEN** a disciplina, seus subtópicos, suas entradas na grade, sua meta e seu preset deixam de existir e de ser oferecidos
+- **THEN** a disciplina, seus subtópicos, suas entradas na grade, todas as suas metas e seu preset deixam de existir e de ser oferecidos
 
 #### Scenario: Preservar registros históricos
 - **WHEN** uma disciplina que possui sessões registradas é removida
@@ -51,9 +51,20 @@ Para cada disciplina, o sistema SHALL permitir optar entre manter apenas a disci
 - **WHEN** o usuário tenta salvar um subtópico com nome vazio ou igual ao de outro subtópico da mesma disciplina
 - **THEN** o sistema não cria nem altera o subtópico e exibe mensagem de erro em pt-BR
 
+### Requirement: Remoção de subtópico e atualização das metas
+Remover um subtópico MUST retirá-lo das escolhas de timer e grade e do escopo das metas da disciplina, preservando os registros históricos. Metas de subtópicos que ficarem sem nenhum subtópico MUST ser removidas, enquanto metas de disciplina inteira MUST permanecer.
+
 #### Scenario: Remover subtópico
-- **WHEN** o usuário remove um subtópico de uma disciplina
+- **WHEN** o usuário confirma a remoção de um subtópico de uma disciplina
 - **THEN** ele deixa de ser oferecido no timer, na grade e nas metas, e os registros anteriores permanecem preservados
+
+#### Scenario: Retirar subtópico removido do escopo das metas
+- **WHEN** um subtópico é removido e existem metas daquela disciplina com escopo que inclui esse subtópico
+- **THEN** o subtópico é retirado do escopo dessas metas, metas que ainda possuem outros subtópicos permanecem com os restantes e metas de subtópicos que ficaram sem nenhum são removidas
+
+#### Scenario: Preservar metas de disciplina inteira ao remover subtópico
+- **WHEN** um subtópico é removido e existe uma meta de disciplina inteira na mesma disciplina
+- **THEN** a meta de disciplina inteira permanece inalterada
 
 ### Requirement: Entradas da grade semanal
 O sistema SHALL permitir adicionar, editar e remover entradas na grade semanal, cada uma associando um dia da semana, horário de início, horário de fim e uma disciplina. Quando a disciplina tiver subtópicos, a entrada SHALL associar também um subtópico dela.
@@ -67,7 +78,7 @@ O sistema SHALL permitir adicionar, editar e remover entradas na grade semanal, 
 - **THEN** o sistema não salva a entrada e exibe mensagem de erro em pt-BR
 
 #### Scenario: Editar e remover entrada da grade
-- **WHEN** o usuário edita ou remove uma entrada da grade
+- **WHEN** o usuário edita ou confirma a remoção de uma entrada da grade
 - **THEN** a grade semanal passa a refletir a alteração
 
 ### Requirement: Validação de horários da grade
@@ -85,12 +96,34 @@ O sistema MUST rejeitar entradas de grade cujo horário de fim não seja posteri
 - **WHEN** uma entrada começa exatamente no horário em que outra do mesmo dia termina
 - **THEN** o sistema aceita e salva a entrada
 
-### Requirement: Metas por disciplina
-O sistema SHALL permitir definir uma meta por disciplina informando carga horária alvo em horas e/ou prazo (data). Ao menos um dos campos MUST ser informado, e carga horária menor ou igual a zero MUST ser rejeitada com mensagem em pt-BR.
+### Requirement: Múltiplas metas por disciplina
+O sistema SHALL permitir criar e manter várias metas para uma mesma disciplina, cada uma com seu próprio identificador. Editar ou remover uma meta MUST NOT alterar as demais metas da disciplina.
 
-#### Scenario: Criar meta com carga horária
-- **WHEN** o usuário informa carga horária maior que zero (com ou sem prazo) e confirma
-- **THEN** a meta é salva para a disciplina e exibida no planejamento
+#### Scenario: Criar várias metas para a mesma disciplina
+- **WHEN** o usuário cria uma meta de disciplina inteira e outra meta de subtópicos para a mesma disciplina
+- **THEN** as duas metas coexistem no planejamento, cada uma com seu escopo e seus próprios dados
+
+#### Scenario: Editar ou remover meta
+- **WHEN** o usuário altera os dados ou o escopo de uma meta ou confirma a remoção dela
+- **THEN** o planejamento passa a refletir os novos dados ou a ausência daquela meta, mantendo as demais metas da disciplina intactas
+
+### Requirement: Escopo das metas
+Cada meta MUST ser vinculada a uma disciplina existente e ter escopo de disciplina inteira (padrão) ou de um ou mais subtópicos existentes dela. No escopo de subtópicos, ao menos um subtópico MUST ser informado e todos MUST pertencer à disciplina.
+
+#### Scenario: Criar meta com escopo de subtópicos
+- **WHEN** o usuário seleciona uma disciplina com subtópicos, escolhe o escopo de subtópicos, marca um ou mais subtópicos dela, preenche carga horária e/ou prazo e confirma
+- **THEN** a meta é salva com o escopo dos subtópicos escolhidos e exibida no planejamento
+
+#### Scenario: Rejeitar escopo de subtópicos inválido
+- **WHEN** o usuário escolhe o escopo de subtópicos sem marcar nenhum subtópico ou com subtópico que não pertence à disciplina
+- **THEN** o sistema não salva a meta e exibe mensagem de erro em pt-BR
+
+### Requirement: Dados e validação das metas
+Cada meta MUST informar carga horária alvo maior que zero e/ou prazo em data válida, exigindo ao menos um dos dois campos. Tentativas de salvar com dados inválidos MUST ser rejeitadas com mensagem em pt-BR.
+
+#### Scenario: Criar meta de disciplina inteira com carga horária
+- **WHEN** o usuário escolhe uma disciplina, mantém o escopo de disciplina inteira, informa carga horária maior que zero (com ou sem prazo) e confirma
+- **THEN** a meta é salva para a disciplina inteira e exibida no planejamento
 
 #### Scenario: Criar meta apenas com prazo
 - **WHEN** o usuário deixa a carga horária em branco e informa uma data de prazo válida
@@ -100,6 +133,39 @@ O sistema SHALL permitir definir uma meta por disciplina informando carga horár
 - **WHEN** o usuário tenta salvar uma meta sem carga horária e sem prazo, com carga horária menor ou igual a zero ou com data inválida
 - **THEN** o sistema não salva a meta e exibe mensagem de erro em pt-BR
 
-#### Scenario: Editar ou remover meta
-- **WHEN** o usuário altera os dados da meta da disciplina ou a remove
-- **THEN** o planejamento passa a refletir os novos dados ou a ausência de meta daquela disciplina
+### Requirement: Apresentação das metas
+O planejamento SHALL exibir cada meta em um card com a disciplina, o escopo ("Disciplina inteira" ou os nomes dos subtópicos escolhidos), a carga horária alvo quando houver, o prazo quando houver, o progresso quando houver carga horária e o estado da meta em pt-BR.
+
+#### Scenario: Exibir escopo da meta
+- **WHEN** uma meta de disciplina inteira e uma meta de subtópicos estão cadastradas
+- **THEN** o card da primeira indica "Disciplina inteira" e o da segunda lista os nomes dos subtópicos do escopo
+
+#### Scenario: Exibir múltiplos cards da mesma disciplina
+- **WHEN** uma disciplina possui várias metas cadastradas
+- **THEN** cada meta é exibida em seu próprio card com ações individuais de editar e remover
+
+### Requirement: Confirmação antes de remover
+Toda remoção de disciplina, subtópico, entrada da grade ou meta SHALL abrir primeiro um modal de confirmação baseado em `<dialog>` acessível, com a identificação do item, o resumo das consequências e as ações "Cancelar" e "Remover", antes de qualquer alteração. Cancelar, fechar pelo botão ou pressionar Esc MUST fechar o modal sem remover o item e retornar o foco ao acionador.
+
+#### Scenario: Cancelar remoção
+- **WHEN** o usuário aciona a remoção de um item e escolhe "Cancelar" (ou fecha o modal/Esc)
+- **THEN** o item permanece cadastrado, nenhuma remoção em cascata ocorre e nenhum modal de sucesso é exibido
+
+### Requirement: Modal de sucesso após remoção
+Somente após a confirmação a remoção MUST ser efetivada. Em seguida, o sistema SHALL abrir um segundo modal com mensagem contextualizada de sucesso/satisfação em pt-BR, cujo fechamento retorna o foco a um ponto seguro da lista. Remoções em cascata decorrentes de uma única confirmação MUST NOT abrir modais adicionais.
+
+#### Scenario: Confirmar remoção de disciplina
+- **WHEN** o usuário aciona a remoção de uma disciplina, confirma no modal de confirmação e a remoção é efetivada
+- **THEN** o modal de confirmação fecha, a disciplina e seus dependentes são removidos e um modal de sucesso em pt-BR informa que a disciplina foi removida
+
+#### Scenario: Confirmar remoção de subtópico, entrada da grade ou meta
+- **WHEN** o usuário confirma a remoção de um subtópico, de uma entrada da grade ou de uma meta
+- **THEN** o modal de confirmação fecha, o item é removido e um modal de sucesso em pt-BR confirma a remoção daquele tipo de item
+
+#### Scenario: Fechar o modal de sucesso
+- **WHEN** o usuário fecha o modal de sucesso após uma remoção
+- **THEN** o modal fecha e o foco retorna a um ponto seguro da lista de onde a remoção foi iniciada
+
+#### Scenario: Cascata com apenas um par de modais
+- **WHEN** o usuário remove uma disciplina que possui subtópicos, entradas na grade e várias metas e confirma a ação
+- **THEN** apenas um modal de confirmação e um modal de sucesso são apresentados, sem modais extras para os itens removidos em cascata

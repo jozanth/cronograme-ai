@@ -1,61 +1,112 @@
 # Tasks
 
+> As tarefas 1–7 correspondem à entrega inicial (v1) já verificada. As tarefas 8–12 cobrem a revisão aprovada de escopo (sessões com várias disciplinas ou dia da grade, registros por bloco, metas com escopo, migração v2 e modais de remoção) e permanecem pendentes: nesta etapa foram atualizados somente os artefatos do change, sem alteração de código-fonte.
+
 ## 1. Fundação do projeto
 
-- [ ] 1.1 Criar o app com Vite + React + TypeScript + Tailwind CSS v4, scripts `dev`, `build` e `test` e estrutura `src/`; verificar que `npm run build` conclui sem erros
-- [ ] 1.2 Configurar Vitest + React Testing Library + jsdom e um teste de fumaça da tela inicial; verificar que `npm test` executa e passa
-- [ ] 1.3 Definir os tipos e o estado inicial do domínio (`Discipline`, `ScheduleEntry`, `Goal`, `SessionRecord`, `TimerPreset`, `AppState`) em `src/domain/types.ts`; verificar compilação TypeScript sem erros e teste unitário do estado inicial
-- [ ] 1.4 Implementar o shell responsivo baseado no TailAdmin (barra lateral com Planejamento, Estudar e Registros, cabeçalho fixo, gaveta no celular) e os tokens visuais base (cores `brand`, superfícies claras/escuras, tipografia Outfit local, cards, botões e ícones SVG embutidos); verificar teste de renderização das três seções e `npm run build`
-- [ ] 1.5 Implementar o tema claro/escuro com botão acessível no cabeçalho, preferência em `localStorage` (`cronograma:tema`), tema inicial por `prefers-color-scheme` e aplicação antes da primeira pintura sem flash; verificar testes de alternância, persistência, tema inicial do sistema e fallback sem `localStorage`, além de `npm run build`
-- [ ] 1.6 Documentar no `README.md` os comandos de desenvolvimento e testes; verificar que os comandos documentados executam conforme descrito
+- [x] 1.1 Criar o app com Vite + React + TypeScript + Tailwind CSS v4, scripts `dev`, `build` e `test` e estrutura `src/`; verificar que `npm run build` conclui sem erros
+- [x] 1.2 Configurar Vitest + React Testing Library + jsdom e um teste de fumaça da tela inicial; verificar que `npm test` executa e passa
+- [x] 1.3 Definir os tipos e o estado inicial do domínio (`Discipline`, `ScheduleEntry`, `Goal`, `SessionRecord`, `TimerPreset`, `AppState`) em `src/domain/types.ts`; verificar compilação TypeScript sem erros e teste unitário do estado inicial
+- [x] 1.4 Implementar o shell responsivo baseado no TailAdmin (barra lateral com Planejamento, Estudar e Registros, cabeçalho fixo, gaveta no celular) e os tokens visuais base (cores `brand`, superfícies claras/escuras, tipografia Outfit local, cards, botões e ícones SVG embutidos); verificar teste de renderização das três seções e `npm run build`
+- [x] 1.5 Implementar o tema claro/escuro com botão acessível no cabeçalho, preferência em `localStorage` (`cronograma:tema`), tema inicial por `prefers-color-scheme` e aplicação antes da primeira pintura sem flash; verificar testes de alternância, persistência, tema inicial do sistema e fallback sem `localStorage`, além de `npm run build`
+- [x] 1.6 Documentar no `README.md` os comandos de desenvolvimento e testes; verificar que os comandos documentados executam conforme descrito
 
 ## 2. Domínio e persistência local
 
-- [ ] 2.1 Implementar o armazenamento local versionado (`schemaVersion`) com carga, salvamento e backup de JSON corrompido; verificar testes de round-trip, versão desconhecida e JSON inválido
-- [ ] 2.2 Implementar validadores de nomes de disciplina e subtópico com mensagens em pt-BR; verificar testes para nome vazio, duplicado e válido
-- [ ] 2.3 Implementar utilitários de data/hora local (`localDate`, `HH:mm`, `Xh YYmin`) e geração de IDs; verificar testes de sessão na meia-noite, data local e formatação de duração
-- [ ] 2.4 Integrar o store central (Context + reducer) que carrega e persiste o estado; verificar teste que altera o estado, recarrega a partir do armazenamento e mantém os dados
+- [x] 2.1 Implementar o armazenamento local versionado (`schemaVersion`) com carga, salvamento e backup de JSON corrompido; verificar testes de round-trip, versão desconhecida e JSON inválido
+- [x] 2.2 Implementar validadores de nomes de disciplina e subtópico com mensagens em pt-BR; verificar testes para nome vazio, duplicado e válido
+- [x] 2.3 Implementar utilitários de data/hora local (`localDate`, `HH:mm`, `Xh YYmin`) e geração de IDs; verificar testes de sessão na meia-noite, data local e formatação de duração
+- [x] 2.4 Integrar o store central (Context + reducer) que carrega e persiste o estado; verificar teste que altera o estado, recarrega a partir do armazenamento e mantém os dados
 
 ## 3. Planejamento
 
-- [ ] 3.1 Implementar CRUD de disciplinas com validação e remoção que preserva registros; verificar testes de criar, editar, nome vazio, nome duplicado e remoção com histórico
-- [ ] 3.2 Implementar subtópicos opcionais por disciplina (habilitar/desabilitar, CRUD e validação); verificar testes de disciplina sem subtópicos, nomes duplicados e remoção de subtópico
-- [ ] 3.3 Implementar a grade semanal com dia, horários e associação de disciplina/subtópico, incluindo validação de fim e sobreposição; verificar testes de entrada válida, horário inválido, sobreposição e horários adjacentes
-- [ ] 3.4 Implementar metas por disciplina com carga horária e/ou prazo, validação, edição e remoção; verificar testes de meta com carga, meta só com prazo, meta inválida e remoção
-- [ ] 3.5 Construir a tela de Planejamento em pt-BR integrando disciplinas, subtópicos, grade e metas com abas no estilo TailAdmin, formulários validados, cards de meta com barra de progresso e badge de estado, modais de confirmação e estados vazios; verificar teste do fluxo de cadastro e `npm run build`
+- [x] 3.1 Implementar CRUD de disciplinas com validação e remoção que preserva registros; verificar testes de criar, editar, nome vazio, nome duplicado e remoção com histórico
+- [x] 3.2 Implementar subtópicos opcionais por disciplina (habilitar/desabilitar, CRUD e validação); verificar testes de disciplina sem subtópicos, nomes duplicados e remoção de subtópico
+- [x] 3.3 Implementar a grade semanal com dia, horários e associação de disciplina/subtópico, incluindo validação de fim e sobreposição; verificar testes de entrada válida, horário inválido, sobreposição e horários adjacentes
+- [x] 3.4 Implementar metas por disciplina com carga horária e/ou prazo, validação, edição e remoção; verificar testes de meta com carga, meta só com prazo, meta inválida e remoção
+- [x] 3.5 Construir a tela de Planejamento em pt-BR integrando disciplinas, subtópicos, grade e metas com abas no estilo TailAdmin, formulários validados, cards de meta com barra de progresso e badge de estado, modais de confirmação e estados vazios; verificar teste do fluxo de cadastro e `npm run build`
 
 ## 4. Timer de estudo
 
-- [ ] 4.1 Implementar o gerador de sequência de fases (`N` pausas -> `N + 1` focos) e a validação do preset; verificar testes para 0, 1 e 2 pausas e valores inválidos
-- [ ] 4.2 Implementar o motor de timer baseado em timestamps com contagem regressiva, transições automáticas e exibição de fase/progresso; verificar testes com relógio fake para foco, intervalo e conclusão
-- [ ] 4.3 Implementar a pausa de emergência (congelar/retomar) e o encerramento manual com status interrompida; verificar testes de tempo congelado excluído e foco parcial contabilizado
-- [ ] 4.4 Implementar o alarme com Web Audio API, desbloqueio no início e fallback visual; verificar teste de disparo nas transições e comportamento quando o áudio não está disponível
-- [ ] 4.5 Implementar persistência e recuperação da sessão ativa e a atualização do preset da disciplina ao iniciar; verificar testes de snapshot, recarga convertida em sessão interrompida e presets independentes entre disciplinas
-- [ ] 4.6 Construir a tela Estudar em pt-BR com seleção, preset, timer e controles integrados ao store, usando cards do design system, badge de fase, barra de progresso, estado congelado realçado e feedback visual de transição; verificar teste do fluxo iniciar -> pausar -> retomar -> encerrar e `npm run build`
+- [x] 4.1 Implementar o gerador de sequência de fases (`N` pausas -> `N + 1` focos) e a validação do preset; verificar testes para 0, 1 e 2 pausas e valores inválidos
+- [x] 4.2 Implementar o motor de timer baseado em timestamps com contagem regressiva, transições automáticas e exibição de fase/progresso; verificar testes com relógio fake para foco, intervalo e conclusão
+- [x] 4.3 Implementar a pausa de emergência (congelar/retomar) e o encerramento manual com status interrompida; verificar testes de tempo congelado excluído e foco parcial contabilizado
+- [x] 4.4 Implementar o alarme com Web Audio API, desbloqueio no início e fallback visual; verificar teste de disparo nas transições e comportamento quando o áudio não está disponível
+- [x] 4.5 Implementar persistência e recuperação da sessão ativa e a atualização do preset da disciplina ao iniciar; verificar testes de snapshot, recarga convertida em sessão interrompida e presets independentes entre disciplinas
+- [x] 4.6 Construir a tela Estudar em pt-BR com seleção, preset, timer e controles integrados ao store, usando cards do design system, badge de fase, barra de progresso, estado congelado realçado e feedback visual de transição; verificar teste do fluxo iniciar -> pausar -> retomar -> encerrar e `npm run build`
 
 ## 5. Registros e horas líquidas
 
-- [ ] 5.1 Implementar a criação automática de registro ao concluir ou interromper a sessão, com snapshots e `localDate`; verificar testes de sessão concluída, interrompida e registro único por sessão
-- [ ] 5.2 Implementar o cálculo do tempo líquido da sessão, excluindo intervalos e pausa de emergência e incluindo foco parcial; verificar testes com relógio fake e casos de borda
-- [ ] 5.3 Implementar as agregações por disciplina e por dia local, incluindo disciplina removida; verificar testes de múltiplas disciplinas, dias diferentes, sessão que atravessa a meia-noite e histórico preservado
-- [ ] 5.4 Implementar o progresso das metas (parcial, atingida, prazo vencido e meta só com prazo) com atualização imediata após a sessão; verificar testes de cada estado
-- [ ] 5.5 Construir a tela Registros em pt-BR com cards de resumo, total do dia e seletor de data, totais por disciplina, histórico em tabela/cards com badges de status e estado vazio; verificar teste de atualização sem recarregar e `npm run build`
+- [x] 5.1 Implementar a criação automática de registro ao concluir ou interromper a sessão, com snapshots e `localDate`; verificar testes de sessão concluída, interrompida e registro único por sessão
+- [x] 5.2 Implementar o cálculo do tempo líquido da sessão, excluindo intervalos e pausa de emergência e incluindo foco parcial; verificar testes com relógio fake e casos de borda
+- [x] 5.3 Implementar as agregações por disciplina e por dia local, incluindo disciplina removida; verificar testes de múltiplas disciplinas, dias diferentes, sessão que atravessa a meia-noite e histórico preservado
+- [x] 5.4 Implementar o progresso das metas (parcial, atingida, prazo vencido e meta só com prazo) com atualização imediata após a sessão; verificar testes de cada estado
+- [x] 5.5 Construir a tela Registros em pt-BR com cards de resumo, total do dia e seletor de data, totais por disciplina, histórico em tabela/cards com badges de status e estado vazio; verificar teste de atualização sem recarregar e `npm run build`
 
 ## 6. Docker e execução local
 
-- [ ] 6.1 Criar o `Dockerfile` multi-stage (build Node + runtime nginx) e o `nginx.conf` com fallback de SPA; verificar build da imagem e resposta HTTP 200 em `http://localhost:8080`
-- [ ] 6.2 Criar o `docker-compose.yml` com serviço único, porta `8080:80`, sem volumes e sem backend, além do `.dockerignore`; verificar `docker compose config` válido e subida com `docker compose up`
-- [ ] 6.3 Documentar a execução via Docker no `README.md`, incluindo `--build` após alterações e o aviso de dados no navegador; verificar os comandos documentados e o smoke test do container
-- [ ] 6.4 Verificar a persistência dos dados após recriar o container no mesmo navegador; verificar que disciplinas e registros continuam disponíveis após `docker compose down` e `docker compose up`
+- [x] 6.1 Criar o `Dockerfile` multi-stage (build Node + runtime nginx) e o `nginx.conf` com fallback de SPA; verificar build da imagem e resposta HTTP 200 em `http://localhost:8080`
+- [x] 6.2 Criar o `docker-compose.yml` com serviço único, porta `8080:80`, sem volumes e sem backend, além do `.dockerignore`; verificar `docker compose config` válido e subida com `docker compose up`
+- [x] 6.3 Documentar a execução via Docker no `README.md`, incluindo `--build` após alterações e o aviso de dados no navegador; verificar os comandos documentados e o smoke test do container
+- [x] 6.4 Verificar a persistência dos dados após recriar o container no mesmo navegador; verificar que disciplinas e registros continuam disponíveis após `docker compose down` e `docker compose up`
 
 ## 7. Integração e aceitação
 
-- [ ] 7.1 Rodar `npm test` e `npm run build` e corrigir falhas; verificar que ambos terminam sem erros
-- [ ] 7.2 Validar o OpenSpec com `openspec validate --all --strict --no-interactive`; verificar que o change passa
-- [ ] 7.3 Executar o roteiro de aceitação manual em pt-BR cobrindo cadastro, grade, metas, timer com alarme, pausa de emergência, encerramento, totais por disciplina/dia, alternância e persistência do tema claro/escuro (incluindo contraste e recarga) e recarga; verificar cada cenário das specs e registrar o resultado
-- [ ] 7.4 Subir com `docker compose up` e verificar que o app abre em `http://localhost:8080`, sem Node no host e com dados restritos ao navegador; verificar também o encerramento com `docker compose down`
+- [x] 7.1 Rodar `npm test` e `npm run build` e corrigir falhas; verificar que ambos terminam sem erros
+- [x] 7.2 Validar o OpenSpec com `openspec validate --all --strict --no-interactive`; verificar que o change passa
+- [x] 7.3 Executar o roteiro de aceitação manual em pt-BR cobrindo cadastro, grade, metas, timer com alarme, pausa de emergência, encerramento, totais por disciplina/dia, alternância e persistência do tema claro/escuro (incluindo contraste e recarga) e recarga; verificar cada cenário das specs e registrar o resultado
+- [x] 7.4 Subir com `docker compose up` e verificar que o app abre em `http://localhost:8080`, sem Node no host e com dados restritos ao navegador; verificar também o encerramento com `docker compose down`
+
+## 8. Modelo v2, migração e regras de domínio
+
+- [ ] 8.1 Atualizar tipos e estado inicial para `schemaVersion` 2: `Goal.subtopicIds?`, `SessionRecord.sessionId?`/`blockIndex?` e snapshot com lista de blocos e `breakSeconds`; verificar compilação TypeScript e testes de tipos/estado inicial
+- [ ] 8.2 Implementar a migração automática v1 → v2 preservando disciplinas, subtópicos, grade, presets e registros, convertendo metas antigas em disciplina inteira e sessão ativa v1 em sessão interrompida; verificar testes de metas, registros, snapshot ativo, persistência em v2 e backup de JSON inválido/versão desconhecida
+- [ ] 8.3 Atualizar as operações de metas para permitir várias metas por disciplina com escopo de disciplina inteira ou de um ou mais subtópicos, validação de escopo e edição/remoção por ID; verificar testes de criação, edição, remoção, múltiplas metas e escopos inválidos
+- [ ] 8.4 Implementar a cascata de metas: remover subtópico retira-o do escopo, exclui metas de subtópicos que ficarem vazias e preserva metas de disciplina inteira; remover disciplina exclui todas as suas metas; verificar testes de cada caso
+
+## 9. Timer multi-disciplina e dia da grade
+
+- [ ] 9.1 Implementar o planejamento manual de blocos com seleção de qualquer quantidade de disciplinas, ordem, subtópico opcional e organização alternada ou uma disciplina por vez; validar `N + 1 >= quantidade de disciplinas` e distribuir os blocos conforme a regra determinística; verificar testes de alternância, grupos contíguos, resto e erro de blocos insuficientes
+- [ ] 9.2 Implementar o modo Dia da grade: carregar entradas do dia ordenadas por início, usar `fim - início` como duração do foco, associar disciplina/subtópico da entrada, calcular pausas como `blocos - 1`, validar intervalo e bloquear dia sem entradas com estado vazio; verificar testes de ordenação, durações variáveis, pausas automáticas e dia vazio
+- [ ] 9.3 Adaptar snapshot e motor de timer para uma lista de blocos com durações possivelmente variáveis, sequência de F focos e F - 1 intervalos, indicador "Bloco X de Y", alarme em cada virada, pausa de emergência congelando o bloco atual e encerramento; verificar testes com relógio fake para blocos fixos e variáveis
+- [ ] 9.4 Ajustar o comportamento de presets: carregar o preset da primeira disciplina selecionada no modo manual, salvar o preset confirmado em todas as participantes e não sobrescrever presets no modo Dia da grade; verificar testes de presets independentes e de sessão multi-disciplina
+- [ ] 9.5 Atualizar a tela Estudar com seletor de modo, seleção múltipla ordenável, subtópico opcional, escolha de organização, prévia/estado vazio do dia da grade, identificação do bloco atual e controles acessíveis; verificar testes de UI e `npm run build`
+
+## 10. Registros por bloco e progresso por escopo
+
+- [ ] 10.1 Ajustar a geração de registros para criar um registro por bloco de foco com `sessionId`, `blockIndex`, snapshots de nomes, status `concluida`/`interrompida`, foco parcial e zero segundos no primeiro bloco; não registrar intervalos nem blocos não iniciados e garantir idempotência na finalização/recuperação; verificar testes
+- [ ] 10.2 Atualizar agregações e histórico para vários registros por sessão, `localDate` comum, totais por disciplina/dia e registros legados; verificar testes de sessão multi-disciplina, interrupção, meia-noite e histórico individual por bloco
+- [ ] 10.3 Implementar o progresso de metas por escopo (disciplina inteira inclui todos os registros; subtópicos incluem apenas os escolhidos e ignoram registros sem subtópico), mantendo metas da mesma disciplina independentes e compatíveis com registros v1; verificar testes de cada cenário
+- [ ] 10.4 Atualizar a tela Registros e os cards de metas para refletir registros por bloco, escopos, progressos independentes e estados de prazo; verificar testes de UI e `npm run build`
+
+## 11. Modais de remoção e feedback
+
+- [ ] 11.1 Implementar modais reutilizáveis baseados em `<dialog>` para confirmação (item, consequências, Cancelar/Remover, Esc, foco inicial seguro) e sucesso contextual em pt-BR (fechar e devolver foco), com `aria-labelledby`/`aria-describedby`; verificar testes de teclado, foco e acessibilidade
+- [ ] 11.2 Integrar o fluxo de dois modais em todas as remoções de disciplina, subtópico, entrada da grade e meta, garantindo cancelamento sem alteração, cascata com um único par de modais e remoção dos alertas inline de sucesso; atualizar e verificar testes de UI
+- [ ] 11.3 Atualizar o formulário de metas do Planejamento com escopo de disciplina inteira/subtópicos, múltiplas metas por disciplina e cards com escopo/progresso, mantendo os fluxos de remoção; verificar testes de UI e `npm run build`
+
+## 12. Testes, build, Docker e aceitação
+
+- [ ] 12.1 Atualizar e ampliar testes unitários, de store e de telas para cobrir todas as novas specs e preservar os cenários existentes; verificar `npm test`
+- [ ] 12.2 Rodar `npm test` e `npm run build` e corrigir falhas; verificar que ambos terminam sem erros
+- [ ] 12.3 Validar o OpenSpec com `openspec validate --all --strict --no-interactive`; verificar que o change passa
+- [ ] 12.4 Atualizar e executar o roteiro de aceitação em Chrome real cobrindo modos manual e dia da grade, subtópicos opcionais, organizações de blocos, dia sem grade, registros por bloco, interrupção/recuperação, metas por escopo independentes, cascatas e os dois modais em cada remoção, tema e persistência; registrar o resultado
+- [ ] 12.5 Reconstruir a imagem Docker e verificar `http://localhost:8080`, ausência de backend/recursos externos, migração de dados v1 e persistência no mesmo navegador após `docker compose down` e `docker compose up -d`
+- [ ] 12.6 Atualizar o registro de verificação ao final da implementação da revisão
+
+## Registro de verificação (entrega inicial v1)
+
+- Esta verificação cobre a entrega inicial (v1) antes da revisão de escopo. As tarefas 8–12 ainda não foram implementadas; este registro será atualizado após a implementação e a aceitação da revisão.
+- `npm test`: 15 arquivos de teste, 104 testes passando (inclui domínio, persistência, store, alarme, tema, telas, UI e integração).
+- `npm run build`: concluído sem erros (TypeScript + Vite).
+- `openspec validate --all --strict --no-interactive`: change `cronograma` aprovado.
+- Smoke test Docker: `docker compose config` sem volumes, serviço único `app` em `8080:80`; `/` e rota SPA `/planejamento` responderam HTTP 200; assets com cache imutável e `X-Content-Type-Options: nosniff`.
+- Aceitação em Chrome real (Playwright, 148 verificações aprovadas): cadastro/edição/remoção de disciplinas e subtópicos, validações pt-BR, grade semanal com sobreposição/adjacência/CRUD, metas com carga e somente prazo, timer com transições automáticas e alarme via Web Audio (6 bipes: 2 por transição), pausa de emergência congelando a contagem, retomada, encerramento manual como interrompida, totais do dia/acumulado/por disciplina, progresso de meta atualizado sem recarregar, seletor de data, tema claro/escuro com contraste 17:1 / 17,75:1 e persistência após recarga, nenhum recurso externo, navegação mobile pela gaveta e preservação do histórico após remover disciplina.
+- Persistência entre containers: após `docker compose down` (porta 8080 fora do ar) e `docker compose up -d`, o mesmo perfil de navegador manteve tema, disciplinas, dois registros, histórico e totais, sem restaurar a disciplina removida.
+- Limitação de ambiente: a execução visual foi automatizada em Chrome headless; o alarme sonoro foi verificado pela chamada ao Web Audio API e contagem de osciladores, não por audição humana.
 
 ## Workflow follow-up
 
+- Implementar e validar as tarefas 8–12 desta revisão em código e testes.
 - Arquivar o change após os requisitos de revisão do projeto serem atendidos.
 - Validar o resultado arquivado com `openspec validate --all --strict --no-interactive`.

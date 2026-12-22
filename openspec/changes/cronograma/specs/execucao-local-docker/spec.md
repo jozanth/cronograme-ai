@@ -66,6 +66,31 @@ O sistema SHALL persistir disciplinas, subtópicos, grade semanal, metas, preset
 - **WHEN** o app é acessado em outro navegador ou dispositivo
 - **THEN** os dados cadastrados no primeiro navegador não são exibidos, pois não há sincronização
 
+### Requirement: Migração de dados da versão 1 para a versão 2
+O sistema SHALL detectar dados persistidos com `schemaVersion` 1 e migrá-los automaticamente para a versão 2 ao carregar, preservando disciplinas, subtópicos, grade, presets e registros históricos. Metas da versão 1 sem escopo MUST tornar-se metas de disciplina inteira, e o estado migrado SHALL ser persistido com `schemaVersion` 2.
+
+#### Scenario: Migrar metas e preservar dados da versão 1
+- **WHEN** o app carrega um estado `schemaVersion` 1 com disciplinas, subtópicos, grade, presets, metas sem escopo e registros históricos
+- **THEN** todos esses dados são preservados, as metas passam a valer para a disciplina inteira e continuam participando dos totais e do progresso das metas
+
+#### Scenario: Persistir o estado migrado como versão 2
+- **WHEN** a migração da versão 1 para a versão 2 é concluída
+- **THEN** o estado é salvo novamente com `schemaVersion` 2 e um novo carregamento não duplica registros nem repete a migração
+
+### Requirement: Recuperação de sessão ativa da versão 1
+Um snapshot de sessão ativa da versão 1 MUST ser recuperado como sessão interrompida, preservando o foco acumulado e os dados de disciplina e subtópico.
+
+#### Scenario: Migrar sessão ativa da versão 1
+- **WHEN** o app carrega um estado `schemaVersion` 1 com um snapshot de sessão ativa
+- **THEN** a sessão é finalizada como interrompida com um registro contendo o foco acumulado e os dados de disciplina e subtópico do snapshot, sem sessão ativa remanescente
+
+### Requirement: Preservação de dados inválidos na carga
+JSON corrompido ou de versão desconhecida MUST manter o backup do conteúdo bruto e o aviso em pt-BR, sem sobrescrever os dados originais.
+
+#### Scenario: Preservar backup de JSON corrompido ou versão desconhecida
+- **WHEN** o estado salvo não é um JSON válido ou possui uma versão desconhecida
+- **THEN** o conteúdo bruto é preservado em chave de backup, o app inicia vazio e exibe aviso em pt-BR
+
 ### Requirement: Ausência de backend de dados
 O sistema SHALL executar suas funcionalidades sem backend de dados e sem enviar dados do usuário a servidores ou serviços de terceiros. A única comunicação de rede SHALL ser o carregamento dos ativos estáticos da própria aplicação servida pelo container.
 

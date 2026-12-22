@@ -2,34 +2,44 @@
 
 ## Purpose
 
-Oferecer um timer de estudo configurável por disciplina, com ciclos de foco e intervalo, alarmes sonoros, pausa de emergência e encerramento de sessão, sempre vinculando a sessão à disciplina (e ao subtópico, quando houver) escolhida antes de iniciar.
+Oferecer um timer de estudo configurável por disciplina, com ciclos de foco e intervalo, alarmes sonoros, pausa de emergência e encerramento de sessão, permitindo montar uma sessão manual com uma ou mais disciplinas (com ou sem subtópicos) ou carregar os blocos de um dia da grade semanal.
 
 ## ADDED Requirements
 
 ### Requirement: Preset de timer por disciplina
-Cada disciplina SHALL manter seu próprio preset de timer, composto por duração do foco (minutos), duração do intervalo (minutos) e quantidade de pausas por sessão. Ao preparar uma sessão, o formulário SHALL exibir o último preset configurado para aquela disciplina.
+Cada disciplina SHALL manter seu próprio preset de timer, com duração do foco (minutos), duração do intervalo (minutos) e quantidade de pausas por sessão. Ao preparar uma sessão manual, o formulário SHALL carregar o último preset da primeira disciplina selecionada.
 
-#### Scenario: Exibir o último preset da disciplina
-- **WHEN** o usuário seleciona uma disciplina que já possui preset salvo para preparar uma sessão
-- **THEN** o formulário exibe foco, intervalo e quantidade de pausas do último preset daquela disciplina
+#### Scenario: Exibir o último preset da primeira disciplina selecionada
+- **WHEN** o usuário seleciona a disciplina A e depois a disciplina B para preparar uma sessão manual
+- **THEN** o formulário exibe foco, intervalo e quantidade de pausas do último preset da disciplina A
 
 #### Scenario: Presets independentes entre disciplinas
-- **WHEN** o usuário ajusta e inicia uma sessão da disciplina A e depois seleciona a disciplina B
+- **WHEN** o usuário ajusta e inicia uma sessão manual apenas da disciplina A e depois prepara uma sessão manual apenas da disciplina B
 - **THEN** a disciplina B exibe o próprio último preset, sem herdar os valores usados em A
 
-#### Scenario: Novo ajuste vira o preset da disciplina
-- **WHEN** o usuário altera valores válidos do timer e inicia a sessão daquela disciplina
-- **THEN** os valores usados passam a ser o preset exibido nas próximas sessões da mesma disciplina
-
 #### Scenario: Preset de disciplina sem uso anterior
-- **WHEN** o usuário seleciona uma disciplina que nunca teve timer configurado
+- **WHEN** o usuário seleciona como primeira disciplina uma disciplina que nunca teve timer configurado
 - **THEN** o formulário exibe valores padrão de foco, intervalo e quantidade de pausas em pt-BR
 
+### Requirement: Atualização do preset ao iniciar sessão manual
+O sistema SHALL permitir ajustar os valores do timer antes de iniciar uma sessão manual. Ao iniciar, o preset confirmado MUST ser salvo como o novo preset de todas as disciplinas participantes.
+
+#### Scenario: Novo ajuste vira o preset das disciplinas participantes
+- **WHEN** o usuário altera valores válidos do timer e inicia uma sessão manual com as disciplinas A e B
+- **THEN** os valores usados passam a ser o preset exibido nas próximas sessões manuais de A e de B
+
+### Requirement: Preset preservado no modo Dia da grade
+No modo Dia da grade, a duração do foco MUST vir dos horários da grade e os presets das disciplinas MUST permanecer inalterados.
+
+#### Scenario: Preset não é sobrescrito pelo modo Dia da grade
+- **WHEN** o usuário inicia uma sessão pelo modo Dia da grade com blocos de disciplinas que possuem presets salvos
+- **THEN** os presets dessas disciplinas permanecem com os valores anteriores para sessões manuais futuras
+
 ### Requirement: Validação da configuração do timer
-O sistema MUST aceitar apenas foco e intervalo com duração inteira de pelo menos 1 minuto e quantidade de pausas inteira maior ou igual a zero. Valores inválidos MUST impedir o início da sessão com mensagem em pt-BR.
+No modo manual, o sistema MUST aceitar apenas foco e intervalo com duração inteira de pelo menos 1 minuto e quantidade de pausas inteira maior ou igual a zero. No modo Dia da grade, o intervalo MUST ter duração inteira de pelo menos 1 minuto. Valores inválidos MUST impedir o início da sessão com mensagem em pt-BR.
 
 #### Scenario: Rejeitar duração inválida
-- **WHEN** o usuário informa foco ou intervalo vazio, zero, negativo ou não inteiro
+- **WHEN** o usuário informa foco ou intervalo vazio, zero, negativo ou não inteiro no modo manual
 - **THEN** o sistema não inicia a sessão e exibe mensagem de erro em pt-BR
 
 #### Scenario: Rejeitar quantidade de pausas inválida
@@ -37,53 +47,105 @@ O sistema MUST aceitar apenas foco e intervalo com duração inteira de pelo men
 - **THEN** o sistema não inicia a sessão e exibe mensagem de erro em pt-BR
 
 #### Scenario: Aceitar quantidade de pausas zero
-- **WHEN** o usuário informa foco e intervalo válidos e quantidade de pausas igual a zero
+- **WHEN** o usuário informa foco e intervalo válidos, quantidade de pausas igual a zero e exatamente uma disciplina selecionada
 - **THEN** o sistema aceita a configuração e inicia a sessão
 
-### Requirement: Seleção de disciplina e subtópico antes de iniciar
-O sistema SHALL exigir a escolha de uma disciplina cadastrada antes de iniciar a sessão. Quando a disciplina escolhida possuir subtópicos, o sistema SHALL exigir também a escolha de um subtópico dela; quando não possuir, a sessão MUST ficar vinculada apenas à disciplina.
+#### Scenario: Rejeitar intervalo inválido no modo Dia da grade
+- **WHEN** o usuário informa intervalo vazio, zero, negativo ou não inteiro no modo Dia da grade
+- **THEN** o sistema não inicia a sessão e exibe mensagem de erro em pt-BR
 
-#### Scenario: Iniciar com disciplina sem subtópicos
-- **WHEN** o usuário escolhe uma disciplina sem subtópicos e inicia a sessão
-- **THEN** a sessão é iniciada vinculada apenas a essa disciplina
+### Requirement: Seleção de disciplinas e subtópicos no modo manual
+No modo manual, o sistema SHALL permitir selecionar uma ou mais disciplinas cadastradas, em qualquer quantidade, e definir a ordem dos blocos. Para cada disciplina selecionada que possua subtópicos, o sistema SHALL permitir escolher um subtópico ou deixar o bloco vinculado apenas à disciplina; a escolha de subtópico MUST ser opcional. Tentar iniciar sem nenhuma disciplina selecionada MUST ser impedido com mensagem em pt-BR.
 
-#### Scenario: Exigir subtópico quando a disciplina possui subtópicos
-- **WHEN** o usuário escolhe uma disciplina com subtópicos e tenta iniciar sem selecionar um subtópico
-- **THEN** o sistema não inicia a sessão e solicita a escolha de um subtópico em pt-BR
+#### Scenario: Iniciar com várias disciplinas sem subtópicos
+- **WHEN** o usuário seleciona duas ou mais disciplinas sem subtópicos e inicia a sessão
+- **THEN** a sessão é iniciada com blocos vinculados apenas às disciplinas selecionadas
 
-#### Scenario: Iniciar com subtópico escolhido
-- **WHEN** o usuário escolhe uma disciplina com subtópicos, seleciona um subtópico e inicia a sessão
-- **THEN** a sessão é iniciada vinculada à disciplina e ao subtópico escolhidos
+#### Scenario: Incluir subtópico opcional
+- **WHEN** o usuário seleciona uma disciplina que possui subtópicos, escolhe um subtópico para ela e inicia a sessão
+- **THEN** os blocos dessa disciplina são vinculados à disciplina e ao subtópico escolhidos
+
+#### Scenario: Deixar disciplina com subtópicos sem subtópico
+- **WHEN** o usuário seleciona uma disciplina que possui subtópicos e não escolhe nenhum subtópico para ela
+- **THEN** o sistema permite iniciar a sessão e os blocos dessa disciplina ficam vinculados apenas à disciplina
 
 #### Scenario: Impedir início sem disciplina
-- **WHEN** o usuário tenta iniciar a sessão sem escolher uma disciplina
-- **THEN** o sistema não inicia a sessão e solicita a escolha de uma disciplina em pt-BR
+- **WHEN** o usuário tenta iniciar uma sessão manual sem selecionar nenhuma disciplina
+- **THEN** o sistema não inicia a sessão e solicita a escolha de pelo menos uma disciplina em pt-BR
+
+### Requirement: Organização dos blocos no modo manual
+No modo manual, o usuário SHALL escolher entre alternar entre as disciplinas selecionadas ou estudar uma disciplina por vez. Em ambas as organizações, todas as disciplinas selecionadas MUST aparecer em pelo menos um bloco de foco.
+
+#### Scenario: Escolher a organização dos blocos
+- **WHEN** o usuário seleciona duas ou mais disciplinas no modo manual
+- **THEN** o formulário oferece as opções "Alternar entre disciplinas" e "Uma disciplina por vez"
+
+### Requirement: Distribuição dos blocos do modo manual
+Na alternância, os blocos MUST seguir a ordem escolhida em rodízio. Em uma disciplina por vez, os blocos MUST formar grupos contíguos na ordem escolhida, divididos o mais igualmente possível, com o resto distribuído às primeiras disciplinas. O sistema MUST impedir o início com mensagem em pt-BR quando houver menos blocos de foco que disciplinas selecionadas.
+
+#### Scenario: Alternar entre disciplinas
+- **WHEN** o usuário seleciona duas disciplinas na ordem A, B, define duas pausas e escolhe alternar entre disciplinas
+- **THEN** os três blocos de foco são atribuídos, nesta ordem, a A, B e A
+
+#### Scenario: Uma disciplina por vez
+- **WHEN** o usuário seleciona duas disciplinas na ordem A, B, define três pausas e escolhe uma disciplina por vez
+- **THEN** os quatro blocos de foco são atribuídos, nesta ordem, a A, A, B e B
+
+#### Scenario: Impedir disciplinas sem bloco de foco
+- **WHEN** o usuário seleciona duas disciplinas, define zero pausas (um bloco de foco) e tenta iniciar
+- **THEN** o sistema não inicia a sessão e exibe mensagem em pt-BR orientando aumentar as pausas ou remover disciplinas
+
+### Requirement: Modo Dia da grade
+O sistema SHALL permitir selecionar um dia da semana para carregar como blocos de foco as entradas da grade daquele dia. Dia sem entradas MUST impedir o início, exibir estado vazio e orientar o cadastro de horários no Planejamento.
+
+#### Scenario: Dia da grade sem entradas
+- **WHEN** o usuário seleciona um dia da semana que não possui entradas na grade
+- **THEN** o sistema exibe estado vazio, impede o início da sessão e orienta cadastrar horários no Planejamento
+
+### Requirement: Blocos e pausas do dia da grade
+As entradas da grade do dia selecionado MUST ser ordenadas pelo horário de início, e cada uma MUST originar um bloco com duração igual a `fim - início`, vinculado à disciplina e ao subtópico da entrada. A quantidade de pausas MUST ser igual à quantidade de blocos menos um, e o intervalo MUST usar o valor configurado no formulário.
+
+#### Scenario: Carregar blocos de um dia da grade
+- **WHEN** o usuário seleciona um dia da semana com entradas de 08:00 às 09:00 da disciplina A e de 10:00 às 10:30 da disciplina B
+- **THEN** o sistema prepara dois blocos de foco, o primeiro de 60 minutos da disciplina A e o segundo de 30 minutos da disciplina B
+
+#### Scenario: Ordenar entradas da grade pelo horário de início
+- **WHEN** o dia selecionado possui entradas cadastradas fora de ordem de horário
+- **THEN** os blocos são preparados em ordem crescente de horário de início
+
+#### Scenario: Calcular pausas automáticas do dia da grade
+- **WHEN** o dia selecionado possui três entradas na grade
+- **THEN** o sistema prepara três blocos de foco e define automaticamente duas pausas entre eles
 
 ### Requirement: Sequência de foco e intervalos
-Uma sessão SHALL executar blocos de foco e intervalos conforme a configuração confirmada: com N pausas, MUST ocorrer N intervalos e N + 1 blocos de foco, alternando foco e intervalo e iniciando pelo foco. A sessão termina automaticamente ao concluir o último bloco de foco.
+Uma sessão SHALL executar blocos de foco e intervalos conforme o plano confirmado, sempre iniciando e terminando em foco. No modo manual, `N` pausas MUST produzir `N` intervalos e `N + 1` blocos de foco; no modo Dia da grade, `K` entradas MUST produzir `K` blocos de foco e `K - 1` intervalos. A sessão termina automaticamente ao concluir o último bloco de foco.
 
-#### Scenario: Sessão com duas pausas
-- **WHEN** uma sessão é iniciada com quantidade de pausas igual a 2
+#### Scenario: Sessão manual com duas pausas
+- **WHEN** uma sessão manual é iniciada com quantidade de pausas igual a 2
 - **THEN** executa, nesta ordem, foco, intervalo, foco, intervalo, foco, e encerra ao final do último foco
 
-#### Scenario: Sessão sem pausas
-- **WHEN** uma sessão é iniciada com quantidade de pausas igual a 0
+#### Scenario: Sessão manual sem pausas
+- **WHEN** uma sessão manual é iniciada com quantidade de pausas igual a 0
 - **THEN** executa um único bloco de foco e encerra ao final dele
 
-#### Scenario: Sessão com uma pausa
-- **WHEN** uma sessão é iniciada com quantidade de pausas igual a 1
-- **THEN** executa foco, intervalo, foco, e encerra ao final do último foco
+#### Scenario: Sessão pelo dia da grade com dois blocos
+- **WHEN** uma sessão é iniciada pelo modo Dia da grade com dois blocos
+- **THEN** executa o primeiro bloco de foco, um intervalo e o segundo bloco de foco, encerrando ao final do último
 
 ### Requirement: Exibição da fase e do tempo restante
-Durante a sessão ativa, o sistema SHALL exibir a disciplina (e o subtópico, quando houver), a fase atual (foco ou intervalo), a contagem regressiva em minutos e segundos do bloco atual e o progresso de blocos de foco.
+Durante a sessão ativa, o sistema SHALL exibir a disciplina e o subtópico do bloco em foco (ou do próximo bloco durante um intervalo), a fase atual (foco ou intervalo), a contagem regressiva em minutos e segundos do bloco atual e o progresso de blocos de foco no formato "Bloco X de Y".
 
 #### Scenario: Contagem regressiva do bloco
 - **WHEN** um bloco de foco ou intervalo está em andamento
 - **THEN** a contagem regressiva exibida diminui a cada segundo até zerar e então a fase transita automaticamente
 
 #### Scenario: Indicar progresso de blocos
-- **WHEN** a sessão com N + 1 blocos de foco está em andamento
-- **THEN** o sistema indica qual bloco de foco está em curso e quantos existem no total
+- **WHEN** a sessão com Y blocos de foco está em andamento
+- **THEN** o sistema indica qual bloco de foco está em curso (ou qual é o próximo, durante o intervalo) e o total de blocos da sessão
+
+#### Scenario: Identificar disciplina e subtópico do bloco
+- **WHEN** um bloco de foco vinculado a uma disciplina com subtópico está em curso
+- **THEN** a tela exibe a disciplina e o subtópico daquele bloco
 
 ### Requirement: Alarme sonoro
 O sistema SHALL emitir um alarme sonoro ao final de cada bloco, tanto nas viradas entre foco e intervalo quanto ao final do último bloco de foco, sem exigir interação do usuário no momento do toque.
@@ -120,16 +182,35 @@ Durante uma sessão ativa, o sistema SHALL oferecer um botão de pausa de emerg�
 - **THEN** o botão de pausa de emergência não pode mais ser acionado
 
 ### Requirement: Encerramento da sessão
-O sistema SHALL permitir ao usuário encerrar manualmente uma sessão ativa. Ao concluir o último bloco de foco, a sessão MUST ser encerrada automaticamente como concluída; ao encerramento manual, MUST ser marcada como interrompida. Em ambos os casos o timer para imediatamente.
+O sistema SHALL permitir ao usuário encerrar manualmente uma sessão ativa. Ao concluir o último bloco de foco, a sessão MUST ser encerrada automaticamente como concluída; ao encerramento manual, MUST ser marcada como interrompida. Em ambos os casos o timer para imediatamente. A geração dos registros por bloco segue a capacidade de registro de horas.
 
 #### Scenario: Conclusão automática
-- **WHEN** o último bloco de foco da sequência chega a zero sem encerramento manual
+- **WHEN** o último bloco de foco do plano chega a zero sem encerramento manual
 - **THEN** o timer para e a sessão é finalizada com status concluída
 
-#### Scenario: Encerramento manual
-- **WHEN** o usuário aciona o encerramento durante uma sessão ativa
-- **THEN** o timer para imediatamente e a sessão é finalizada com status interrompida
+#### Scenario: Encerramento manual durante bloco de foco
+- **WHEN** o usuário aciona o encerramento durante um bloco de foco ativo
+- **THEN** o timer para imediatamente e a sessão é finalizada com status interrompida, com o foco parcial do bloco em curso contabilizado
+
+#### Scenario: Encerramento manual durante intervalo
+- **WHEN** o usuário aciona o encerramento durante um intervalo
+- **THEN** o timer para imediatamente e a sessão é finalizada com status interrompida, sem registrar tempo de intervalo
 
 #### Scenario: Sessão encerrada não aceita novos controles
 - **WHEN** a sessão já foi finalizada como concluída ou interrompida
 - **THEN** não é possível retomar, pausar ou encerrar essa sessão novamente
+
+### Requirement: Recuperação de sessão ativa
+Ao carregar o app com uma sessão ainda ativa persistida, o sistema MUST finalizá-la como sessão interrompida usando o último estado salvo, preservando os blocos já concluídos e contabilizando o foco parcial do bloco de foco em curso, sem duplicar registros.
+
+#### Scenario: Recarregar durante um bloco de foco
+- **WHEN** o app é recarregado com uma sessão ativa salva no meio de um bloco de foco
+- **THEN** a sessão é finalizada como interrompida, os blocos concluídos permanecem registrados como concluídos e o bloco em curso gera um registro interrompido com o foco parcial salvo
+
+#### Scenario: Recarregar durante um intervalo
+- **WHEN** o app é recarregado com uma sessão ativa salva durante um intervalo
+- **THEN** a sessão é finalizada como interrompida, os blocos concluídos permanecem registrados e nenhum registro adicional é criado para o intervalo
+
+#### Scenario: Recarregar novamente sem duplicar registros
+- **WHEN** o app é recarregado mais de uma vez após a recuperação da sessão ativa
+- **THEN** os registros dos blocos já recuperados não são criados novamente

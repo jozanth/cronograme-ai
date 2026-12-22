@@ -2,7 +2,7 @@
 
 ## Why
 
-Estudantes organizam seus estudos em ferramentas dispersas e não têm um registro confiável de quais tópicos estudaram nem de quanto tempo líquido realmente dedicaram a cada disciplina. Este app reúne, em pt-BR e em um único lugar local, o planejamento personalizável da semana e das metas, um timer configurável com alarme e o registro automático das horas líquidas estudadas.
+Estudantes organizam seus estudos em ferramentas dispersas e não têm um registro confiável de quais tópicos estudaram nem de quanto tempo líquido realmente dedicaram a cada disciplina. Este app reúne, em pt-BR e em um único lugar local, o planejamento personalizável da semana e das metas, um timer configurável com alarme e o registro automático das horas líquidas estudadas. Esta revisão amplia essa flexibilidade para permitir estudar várias disciplinas na mesma sessão, partir da grade de um dia, acompanhar metas por subtópicos e ter feedback claro em toda remoção.
 
 ## What Changes
 
@@ -10,29 +10,31 @@ Estudantes organizam seus estudos em ferramentas dispersas e não têm um regist
 - **Interface baseada no TailAdmin com tema claro e escuro**: layout de painel responsivo (barra lateral, cabeçalho e área de conteúdo) e componentes inspirados nos componentes do TailAdmin, com alternância entre modo claro e escuro persistida no navegador.
 - Planejamento personalizável do estudo:
   - **Grade semanal**: dia/horário -> disciplina.
-  - **Metas por disciplina**: carga horária e/ou prazo.
+  - **Metas com escopo flexível**: carga horária e/ou prazo para a **disciplina inteira** ou para **um ou mais subtópicos** dela, com possibilidade de várias metas por disciplina.
   - **Disciplinas com subtópicos opcionais**: o usuário decide, por disciplina, se ela terá subtópicos ou se permanecerá apenas a disciplina.
-- **Preset de timer por disciplina**: cada disciplina guarda sua configuração de foco (duração do bloco de estudo), intervalo e quantidade de pausas por sessão; o preset exibido ao iniciar é sempre o último configurado para aquela disciplina, e um novo ajuste passa a ser o preset dela.
+- **Preset de timer por disciplina**: cada disciplina guarda sua configuração de foco (duração do bloco de estudo), intervalo e quantidade de pausas por sessão; o preset exibido ao iniciar é sempre o último configurado para a disciplina. Em sessões manuais com várias disciplinas, o preset usado vale para a sessão e é salvo em todas as participantes; no modo dia da grade, a duração do foco vem da grade e os presets não são sobrescritos.
 - **Timer configurável com alarme**:
-  - Antes de iniciar, o usuário escolhe a disciplina (e o subtópico, quando houver).
-  - A sessão alterna blocos de foco e intervalos: `qtd. pausas = N` gera `N` intervalos e `N + 1` blocos de foco.
+  - Antes de iniciar, o usuário escolhe entre montar a sessão com **uma ou mais disciplinas cadastradas** (quantidade livre, subtópicos opcionais por disciplina, ordem e organização dos blocos — alternar entre disciplinas ou uma disciplina por vez) ou selecionar um **dia da grade semanal**, em que cada horário da grade define a duração do bloco de foco.
+  - A sessão alterna blocos de foco e intervalos: `qtd. pausas = N` gera `N` intervalos e `N + 1` blocos de foco no modo manual; no modo dia da grade, cada entrada gera um bloco e há intervalos entre blocos consecutivos.
   - Alarmes sonoros tocam na virada foco/intervalo e ao finalizar o último bloco de foco (fim do estudo).
   - **Pausa de emergência**: botão que congela e retoma o timer geral a qualquer momento; o tempo congelado não conta como tempo líquido.
-- **Registro automático de sessões estudadas**: cada sessão gera um registro local com disciplina, subtópico (quando houver), data/hora, tempo de foco líquido e status (concluída ou interrompida).
+- **Registro automático por bloco de foco**: cada bloco executado gera um registro local com `sessionId` comum, disciplina, subtópico (quando houver), data/hora, tempo de foco líquido e status; blocos concluídos e o bloco parcial de uma interrupção são registrados separadamente.
 - **Horas líquidas**: soma apenas dos blocos de foco (intervalos e pausas de emergência não contam), com dois recortes:
   - **Por disciplina**: total acumulado da disciplina.
   - **Geral do dia**: soma das horas líquidas de todas as disciplinas estudadas no dia (dia calendário local).
   - Sessão interrompida antes do fim contabiliza o foco já cumprido (parcial).
-- **Persistência local**: todos os dados ficam no armazenamento do navegador, sem servidor de dados nem volume no container.
+  - O progresso das metas considera a disciplina inteira ou apenas os subtópicos do escopo da meta.
+- **Remoções com confirmação e feedback**: toda remoção de disciplina, subtópico, horário da grade ou meta exige um primeiro modal de confirmação e, após concluir, exibe um segundo modal de sucesso/satisfação em pt-BR. Remover disciplina remove suas metas; remover subtópico retira-o do escopo das metas e exclui metas que ficarem sem subtópicos.
+- **Persistência local versionada**: todos os dados ficam no armazenamento do navegador, sem servidor de dados nem volume no container; o esquema local sobe para a versão 2 com migração automática dos dados v1 (metas antigas passam a ser de disciplina inteira, registros preservados).
 - **Execução via Docker**: `Dockerfile` e `docker-compose.yml` entregues junto com a aplicação; um único comando sobe o app pronto para uso.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `cronograma-planejamento`: cadastro de disciplinas e subtópicos opcionais, grade semanal (dia/horário -> disciplina) e metas por disciplina (carga horária e/ou prazo), com edição e remoção local.
-- `timer-sessao`: preset de timer por disciplina (último configurado), seleção de disciplina/subtópico antes de iniciar, contagem de foco e intervalos com alarmes, pausa de emergência e encerramento da sessão.
-- `registro-horas`: registro automático das sessões estudadas e cálculo/exibição de horas líquidas por disciplina e gerais do dia.
+- `cronograma-planejamento`: cadastro de disciplinas e subtópicos opcionais, grade semanal (dia/horário -> disciplina), metas com escopo de disciplina inteira ou subtópicos (várias por disciplina), remoção em cascata e confirmação com modal de sucesso em remoções.
+- `timer-sessao`: preset de timer por disciplina, sessões com uma ou mais disciplinas ou por dia da grade, organização dos blocos definida pelo usuário, durações de foco do preset ou da grade, alarmes, pausa de emergência e encerramento.
+- `registro-horas`: registro automático por bloco de foco com `sessionId`, cálculo/exibição de horas líquidas por disciplina e gerais do dia e progresso de metas filtrado pelo escopo.
 - `execucao-local-docker`: aplicação web local em pt-BR servida por um container via `docker compose up`, com dados persistidos exclusivamente no navegador.
 
 ### Modified Capabilities
@@ -41,9 +43,9 @@ Nenhuma (projeto greenfield, sem capacidades existentes).
 
 ## Impact
 
-- Cria, do zero, a aplicação web (front-end e build de produção), `Dockerfile`, `docker-compose.yml` e os ativos de interface em pt-BR.
-- Não há código de aplicação, APIs ou sistema em produção a migrar; o workspace contém apenas a estrutura OpenSpec.
-- Sem dependências de backend, banco de dados, autenticação ou serviços externos; os dados residem no navegador do usuário.
+- Atualiza a aplicação web (front-end, domínio, persistência local, testes e build de produção), `Dockerfile`, `docker-compose.yml` e ativos de interface em pt-BR para suportar sessões multi-disciplina/dia da grade, registros por bloco, metas com escopo e os dois modais de remoção.
+- Requer migração automática do estado local da versão 1 para a versão 2, preservando disciplinas, grade, metas existentes e registros históricos.
+- Continua sem dependências de backend, banco de dados, autenticação ou serviços externos; os dados residem no navegador do usuário.
 - Requer apenas Docker disponível no ambiente para execução.
 
 ## Fora de escopo
@@ -54,3 +56,4 @@ Nenhuma (projeto greenfield, sem capacidades existentes).
 - Notificações fora da página aberta (ex.: push do sistema operacional).
 - Compartilhamento, exportação/importação de dados e integrações com terceiros (calendários, LMS etc.).
 - Personalização de tema além da alternância entre modo claro e escuro.
+- Reprodução automática em loop infinito de disciplinas ou blocos além do plano configurado para a sessão.
