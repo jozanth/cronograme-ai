@@ -25,7 +25,7 @@ Estudantes organizam seus estudos em ferramentas dispersas e não têm um regist
   - Sessão interrompida antes do fim contabiliza o foco já cumprido (parcial).
   - O progresso das metas considera a disciplina inteira ou apenas os subtópicos do escopo da meta.
 - **Remoções com confirmação e feedback**: toda remoção de disciplina, subtópico, horário da grade ou meta exige um primeiro modal de confirmação e, após concluir, exibe um segundo modal de sucesso/satisfação em pt-BR. Remover disciplina remove suas metas; remover subtópico retira-o do escopo das metas e exclui metas que ficarem sem subtópicos.
-- **Persistência local versionada**: todos os dados ficam no armazenamento do navegador, sem servidor de dados nem volume no container; o esquema local sobe para a versão 2 com migração automática dos dados v1 (metas antigas passam a ser de disciplina inteira, registros preservados).
+- **Persistência local versionada em SQLite no navegador (WASM)**: todos os dados ficam em um banco SQLite local no navegador (`@sqlite.org/sqlite-wasm`, sem servidor de dados nem volume no container); o esquema local sobe para a versão 2 com migração automática dos dados v1 (metas antigas passam a ser de disciplina inteira, registros e presets preservados).
 - **Execução via Docker**: `Dockerfile` e `docker-compose.yml` entregues junto com a aplicação; um único comando sobe o app pronto para uso.
 
 ## Capabilities
@@ -35,7 +35,7 @@ Estudantes organizam seus estudos em ferramentas dispersas e não têm um regist
 - `cronograma-planejamento`: cadastro de disciplinas e subtópicos opcionais, grade semanal (dia/horário -> disciplina), metas com escopo de disciplina inteira ou subtópicos (várias por disciplina), remoção em cascata e confirmação com modal de sucesso em remoções.
 - `timer-sessao`: preset de timer por disciplina, sessões com uma ou mais disciplinas ou por dia da grade, organização dos blocos definida pelo usuário, durações de foco do preset ou da grade, alarmes, pausa de emergência e encerramento.
 - `registro-horas`: registro automático por bloco de foco com `sessionId`, cálculo/exibição de horas líquidas por disciplina e gerais do dia e progresso de metas filtrado pelo escopo.
-- `execucao-local-docker`: aplicação web local em pt-BR servida por um container via `docker compose up`, com dados persistidos exclusivamente no navegador.
+- `execucao-local-docker`: aplicação web local em pt-BR servida por um container via `docker compose up`, com dados persistidos exclusivamente no navegador (SQLite WASM).
 
 ### Modified Capabilities
 

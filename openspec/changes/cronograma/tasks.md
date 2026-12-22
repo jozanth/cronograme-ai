@@ -8,15 +8,15 @@
 - [x] 1.2 Configurar Vitest + React Testing Library + jsdom e um teste de fumaça da tela inicial; verificar que `npm test` executa e passa
 - [x] 1.3 Definir os tipos e o estado inicial do domínio (`Discipline`, `ScheduleEntry`, `Goal`, `SessionRecord`, `TimerPreset`, `AppState`) em `src/domain/types.ts`; verificar compilação TypeScript sem erros e teste unitário do estado inicial
 - [x] 1.4 Implementar o shell responsivo baseado no TailAdmin (barra lateral com Planejamento, Estudar e Registros, cabeçalho fixo, gaveta no celular) e os tokens visuais base (cores `brand`, superfícies claras/escuras, tipografia Outfit local, cards, botões e ícones SVG embutidos); verificar teste de renderização das três seções e `npm run build`
-- [x] 1.5 Implementar o tema claro/escuro com botão acessível no cabeçalho, preferência em `localStorage` (`cronograma:tema`), tema inicial por `prefers-color-scheme` e aplicação antes da primeira pintura sem flash; verificar testes de alternância, persistência, tema inicial do sistema e fallback sem `localStorage`, além de `npm run build`
+- [x] 1.5 Implementar o tema claro/escuro com botão acessível no cabeçalho, preferência no armazenamento local do navegador (`cronograma:tema`, fora do banco), tema inicial por `prefers-color-scheme` e aplicação antes da primeira pintura sem flash; verificar testes de alternância, persistência, tema inicial do sistema e fallback sem armazenamento disponível, além de `npm run build`
 - [x] 1.6 Documentar no `README.md` os comandos de desenvolvimento e testes; verificar que os comandos documentados executam conforme descrito
 
 ## 2. Domínio e persistência local
 
-- [x] 2.1 Implementar o armazenamento local versionado (`schemaVersion`) com carga, salvamento e backup de JSON corrompido; verificar testes de round-trip, versão desconhecida e JSON inválido
+- [x] 2.1 Implementar o armazenamento local versionado v1 (`localStorage`, `schemaVersion`) com carga, salvamento e backup de JSON corrompido; verificar testes de round-trip, versão desconhecida e JSON inválido (a migração para SQLite na v2 está nas tarefas 8.2 e 8.5)
 - [x] 2.2 Implementar validadores de nomes de disciplina e subtópico com mensagens em pt-BR; verificar testes para nome vazio, duplicado e válido
 - [x] 2.3 Implementar utilitários de data/hora local (`localDate`, `HH:mm`, `Xh YYmin`) e geração de IDs; verificar testes de sessão na meia-noite, data local e formatação de duração
-- [x] 2.4 Integrar o store central (Context + reducer) que carrega e persiste o estado; verificar teste que altera o estado, recarrega a partir do armazenamento e mantém os dados
+- [x] 2.4 Integrar o store central (Context + reducer) que carrega e persiste o estado v1; verificar teste que altera o estado, recarrega a partir do armazenamento e mantém os dados
 
 ## 3. Planejamento
 
@@ -60,9 +60,10 @@
 ## 8. Modelo v2, migração e regras de domínio
 
 - [ ] 8.1 Atualizar tipos e estado inicial para `schemaVersion` 2: `Goal.subtopicIds?`, `SessionRecord.sessionId?`/`blockIndex?` e snapshot com lista de blocos e `breakSeconds`; verificar compilação TypeScript e testes de tipos/estado inicial
-- [ ] 8.2 Implementar a migração automática v1 → v2 preservando disciplinas, subtópicos, grade, presets e registros, convertendo metas antigas em disciplina inteira e sessão ativa v1 em sessão interrompida; verificar testes de metas, registros, snapshot ativo, persistência em v2 e backup de JSON inválido/versão desconhecida
+- [ ] 8.2 Implementar a migração automática v1 → v2: ler o estado v1 (`localStorage`, `schemaVersion` 1), preservar disciplinas, subtópicos, grade, presets e registros, converter metas antigas em disciplina inteira e sessão ativa v1 em sessão interrompida, e gravar o estado migrado no SQLite v2; verificar testes de metas, registros, snapshot ativo, persistência em v2 e backup de JSON inválido/versão desconhecida
 - [ ] 8.3 Atualizar as operações de metas para permitir várias metas por disciplina com escopo de disciplina inteira ou de um ou mais subtópicos, validação de escopo e edição/remoção por ID; verificar testes de criação, edição, remoção, múltiplas metas e escopos inválidos
 - [ ] 8.4 Implementar a cascata de metas: remover subtópico retira-o do escopo, exclui metas de subtópicos que ficarem vazias e preserva metas de disciplina inteira; remover disciplina exclui todas as suas metas; verificar testes de cada caso
+- [ ] 8.5 Implementar a camada de repositório com SQLite no navegador via WASM (`@sqlite.org/sqlite-wasm`) sobre o armazenamento local do navegador (OPFS quando disponível, com fallback compatível), com schema versionado, carga/salvamento transacional, backup dos dados brutos em corrupção/versão incompatível e aviso em pt-BR; verificar testes de round-trip, migração, fallback e dados inválidos
 
 ## 9. Timer multi-disciplina e dia da grade
 

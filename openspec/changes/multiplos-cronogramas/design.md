@@ -2,9 +2,9 @@
 
 ## Context
 
-Ver `proposal.md` (Why) e as specs em `specs/`. O app entregue pelo change `cronograma` tem um único planejamento em `AppState`, três seções (Planejamento, Estudar, Registros), persistência em `localStorage` versionada por `schemaVersion`, motor de timer baseado em timestamps e interface com os componentes/tokens do TailAdmin.
+Ver `proposal.md` (Why) e as specs em `specs/`. O app entregue pelo change `cronograma` tem um único planejamento em `AppState`, três seções (Planejamento, Estudar, Registros), persistência em SQLite no navegador (WASM) versionada por `schemaVersion`, motor de timer baseado em timestamps e interface com os componentes/tokens do TailAdmin.
 
-Este design mantém as decisões já tomadas para stack (React + TypeScript + Vite + Tailwind v4), temas, timer, Docker e componentes, e estende apenas o modelo de estado, a navegação, os seletores e a persistência/migração.
+Este design mantém as decisões já tomadas para stack (React + TypeScript + Vite + Tailwind v4), temas, timer, Docker e componentes, e estende apenas o modelo de estado, a navegação, os seletores e a persistência/migração (schema/migrations SQLite).
 
 Pré-requisito de ordem: as capabilities modificadas por este change só existem em `openspec/specs/` depois que o change `cronograma` for arquivado (`openspec validate` já sinaliza isso como INFO). As tarefas assumem o app base implementado e as specs principais criadas.
 
@@ -63,7 +63,7 @@ interface SessionRecord {
 Alternativas descartadas:
 
 - **Coleções planas com `cronogramaId` em cada entidade**: facilita consultas globais, mas exige filtrar em todo lugar e permite referências cruzadas (entrada da grade de A apontando para disciplina de B). O aninhamento torna o escopo impossível de esquecer e espelha o conceito de contêiner.
-- **Uma chave de `localStorage` por cronograma**: obriga a descobrir/agrupar chaves, gravar várias chaves por operação e tratar corrupção parcial. A chave única versionada já resolve gravação atômica, backup e migração.
+- **Um banco/namespace por cronograma**: obriga a descobrir/agrupar bancos, gravar em vários lugares por operação e tratar corrupção parcial. Um único banco SQLite local versionado (com tabelas por entidade e `cronogramaId`) já resolve gravação transacional, backup e migração.
 
 `Goal` continua sendo uma meta por disciplina dentro do array do cronograma; a unicidade agora é naturalmente local.
 
@@ -110,18 +110,18 @@ interface NavigationState {
 - Navegar ao Painel não interrompe a sessão (o motor recalcula por timestamp). Encerrar (manual) ou concluir (automático) cria o registro no cronograma de origem, mesmo que a seleção corrente mude no futuro, e usa sempre `origin.cronogramaId`.
 - Recuperação após recarregar: um snapshot ainda ativo é finalizado como `interrompida` no cronograma de origem com o foco acumulado até o último heartbeat. Se o cronograma de origem não existir no estado carregado (dado inconsistente), nenhum registro é criado, o snapshot é descartado e um aviso em pt-BR é exibido.
 
-### 5. Persistência e migração v1 → v2
+### 5. Persistência e migração v1 → v2 (SQLite no navegador)
 
-Chave de `localStorage` e formato de backup existentes são mantidos; a preferência de tema continua em chave própria e fora do `AppState`.
+O banco local do navegador (SQLite WASM, mesmo do change `cronograma`) é a fonte de verdade; a preferência de tema continua em chave própria (`cronograma:tema`) fora do banco de domínio.
 
-- `schemaVersion: 2` com `cronogramas: Cronograma[]` é o formato corrente. Estado inicial novo: `{ schemaVersion: 2, cronogramas: [] }`.
-- Ao carregar `schemaVersion: 1` (formato do change `cronograma`):
-  1. Guardar o JSON bruto v1 em chave de backup namespaced (ex.: `cronograma:backup:v1`) antes de sobrescrever.
+- `schemaVersion: 2` com `cronogramas: Cronograma[]` é o formato corrente. Banco novo inicia no schema v2 (sem dados), com estado inicial vazio.
+- Ao detectar dados legados v1 (formato de armazenamento local do change `cronograma`, ex.: estado em `localStorage`, ainda não migrados), em transação:
+  1. Ler e preservar um backup dos dados brutos v1 no armazenamento do navegador (chave namespaced, ex.: `cronograma:backup:v1`) antes de qualquer escrita destrutiva.
   2. Criar um cronograma com id novo, nome "Meu cronograma", `createdAt`/`updatedAt` atuais, contendo as disciplinas, entradas da grade, metas e registros existentes.
   3. Preencher `cronogramaId`/`cronogramaName` nos `SessionRecord` migrados e no `activeSession`, se houver.
-  4. Gravar o estado v2 e exibir uma notificação única em pt-BR de que os dados foram organizados no cronograma "Meu cronograma".
-- Migração é uma função pura testável (`migrateV1ToV2`), separada da leitura/escrita. Se a migração falhar, aplica-se o tratamento já existente de estado inválido: backup do bruto, estado vazio e aviso em pt-BR.
-- Versão desconhecida ou JSON corrompido seguem o comportamento atual (backup + estado vazio + aviso).
+  4. Gravar o schema/dados v2 e exibir uma notificação única em pt-BR de que os dados foram organizados no cronograma "Meu cronograma".
+- Migração é uma função/módulo testável, separado da camada de I/O. Se a migração falhar, aplica-se o tratamento de estado inválido: preservar backup dos dados brutos recuperáveis, iniciar vazio e avisar em pt-BR (sem sobrescrever o backup).
+- Versão desconhecida ou banco corrompido seguem o mesmo tratamento (backup do bruto recuperável + estado vazio + aviso).
 
 ### 6. Painel e componentes (design system TailAdmin)
 
@@ -145,12 +145,12 @@ O Painel reutiliza Card, Button, Input, Badge, ProgressBar, Alert, estados vazio
 ## Risks / Trade-offs
 
 - **Ordem com o change `cronograma`** → os arquivos `specs/` deste change não podem ser aplicados antes das specs principais existirem; arquivar `cronograma` primeiro (e só então arquivar este). As tarefas pressupõem o app base implementado.
-- **Migração sem volta automática** → depois de gravar v2, uma versão anterior não lê os dados. Mitigação: backup do JSON v1 em chave própria antes de sobrescrever; rollback manual pode restaurar esse backup.
+- **Migração sem volta automática** → depois de gravar v2, uma versão anterior não lê os dados. Mitigação: backup dos dados brutos v1 no armazenamento do navegador antes de sobrescrever; rollback manual pode restaurar esse backup.
 - **Vazamento entre cronogramas** → funções que ainda operem sobre `AppState` podem somar dados de todos. Mitigação: funções de domínio recebem `Cronograma`, o store seleciona o escopo uma vez e os testes cobrem nomes iguais em cronogramas diferentes e isolamento de totais/histórico.
 - **Sessão ativa órfã após recarga com dado inconsistente** → snapshot aponta para cronograma inexistente. Mitigação: descartar o snapshot sem criar registro e avisar em pt-BR; demais dados permanecem intactos.
 - **Bloqueio de troca durante a sessão** → impede consultar outro cronograma enquanto estuda. Mitigação: o Painel continua acessível e a mensagem explica como liberar (concluir ou encerrar a sessão); o indicador permite voltar ao estudo em um clique.
 - **Confusão entre total do Painel e total do cronograma** → o consolidado e o escopado usam o mesmo formato. Mitigação: rótulos explícitos ("todos os cronogramas" no Painel; nome do cronograma nas seções).
-- **Crescimento do `localStorage`** → vários cronogramas aumentam o JSON único. Mitigação: registros compactos e aviso já existente de limite/corrupção; aceito para uso pessoal local.
+- **Crescimento do banco local** → vários cronogramas aumentam o volume do banco no armazenamento do navegador. Mitigação: registros compactos e aviso já existente de limite/corrupção; aceito para uso pessoal local.
 - **Virada de meia-noite com a aba esquecida aberta** → o "hoje" do Painel poderia ficar desatualizado. Mitigação: revalidação em foco/visibilidade e um timeout único para a próxima meia-noite local.
 - **Metas apenas com prazo no resumo** → não são "atingidas" por carga horária. Mitigação: a contagem do Painel considera apenas metas com carga horária; metas só com prazo continuam exibidas e avaliadas na aba Metas.
 
@@ -159,5 +159,5 @@ O Painel reutiliza Card, Button, Input, Badge, ProgressBar, Alert, estados vazio
 - Pré-requisito: implementar e arquivar o change `cronograma` (specs principais criadas e app base funcionando).
 - Implementar este change na ordem das tarefas; rodar `npm test` e `npm run build`.
 - Reconstruir o container com `docker compose up --build` e validar o smoke test em `http://localhost:8080`.
-- Na primeira carga com dados v1, a migração cria o cronograma "Meu cronograma" e grava v2, preservando o bruto em backup. Recarregar e recriar o container não alteram os dados.
-- Rollback: voltar o código à versão anterior e reconstruir a imagem; se necessário, restaurar o JSON v1 da chave de backup para a chave principal. A preferência de tema não é afetada.
+- Na primeira carga com dados legados v1, a migração cria o cronograma "Meu cronograma", grava o schema/dados v2 no banco SQLite local e preserva backup dos dados brutos v1 no armazenamento do navegador. Recarregar e recriar o container não alteram os dados.
+- Rollback: voltar o código à versão anterior e reconstruir a imagem; se necessário, restaurar o backup v1 para a origem legada. A preferência de tema não é afetada.

@@ -4,9 +4,9 @@
 
 ## 1. Modelo de dados e migração (schemaVersion 2)
 
-- [ ] 1.1 Refatorar `AppState` para `schemaVersion: 2` com `cronogramas: Cronograma[]` (disciplinas, subtópicos, grade, metas e sessões aninhadas) e `activeSession` com `cronogramaId`/`cronogramaName`, adaptando carga, salvamento e backup do armazenamento local; verificar testes de round-trip v2, estado inicial vazio e JSON inválido preservado em backup com aviso em pt-BR
-- [ ] 1.2 Implementar a migração pura v1 → v2 criando o cronograma "Meu cronograma", preenchendo `cronogramaId`/`cronogramaName` nos registros e no snapshot ativo, salvando o JSON v1 bruto em chave de backup e emitindo a notificação única; verificar testes de migração com e sem sessão ativa, com registros históricos e de falha caindo no backup/estado vazio com aviso
-- [ ] 1.3 Adaptar o store central para carregar v2 ou migrar v1 e expor `cronogramas` e o cronograma selecionado (`selectCronograma`) às funções de domínio; verificar teste que altera dados de um cronograma e confirma, após novo carregamento do armazenamento, que o outro permanece intacto
+- [ ] 1.1 Refatorar `AppState` para `schemaVersion: 2` com `cronogramas: Cronograma[]` (disciplinas, subtópicos, grade, metas e sessões aninhadas) e `activeSession` com `cronogramaId`/`cronogramaName`, adaptando o schema SQLite, a carga/salvamento transacional e o backup dos dados brutos; verificar testes de round-trip v2, estado inicial vazio e banco corrompido/incompatível preservado em backup com aviso em pt-BR
+- [ ] 1.2 Implementar a migração v1 → v2 (do armazenamento legado do change `cronograma` para o schema SQLite v2) criando o cronograma "Meu cronograma", preenchendo `cronogramaId`/`cronogramaName` nos registros e no snapshot ativo, preservando backup dos dados brutos v1 e emitindo a notificação única; verificar testes de migração com e sem sessão ativa, com registros históricos e de falha caindo no backup/estado vazio com aviso
+- [ ] 1.3 Adaptar o store central para carregar v2 ou migrar v1 e expor `cronogramas` e o cronograma selecionado (`selectCronograma`) às funções de domínio; verificar teste que altera dados de um cronograma e confirma, após novo carregamento do banco local, que o outro permanece intacto
 
 ## 2. Regras de planejamento por cronograma
 
@@ -42,7 +42,7 @@
 - [ ] 6.1 Rodar `npm test` e `npm run build` e corrigir falhas; verificar que ambos terminam sem erros com todos os testes novos e existentes
 - [ ] 6.2 Validar o OpenSpec com `openspec validate multiplos-cronogramas --strict --no-interactive` e `openspec validate --all --strict --no-interactive`; verificar que o change é válido (os INFO de specs principais ausentes só desaparecem após arquivar `cronograma`)
 - [ ] 6.3 Executar o roteiro manual de aceitação em pt-BR: criar três cronogramas, cadastrar disciplinas de mesmo nome em dois deles, conferir isolamento de grade, metas e registros, criar metas com e sem carga horária, conferir resumo e total consolidado, iniciar sessão e verificar bloqueio de troca e de criação com mensagem, indicador no Painel e "Retomar estudo", encerrar e conferir a atualização imediata, recarregar e conferir persistência e retorno ao Painel, e alternar o tema; verificar cada cenário das specs
-- [ ] 6.4 Subir com `docker compose up --build`, conferir o app em `http://localhost:8080`, simular dados v1 no `localStorage` e verificar a migração para "Meu cronograma" com backup gravado, e confirmar persistência após `docker compose down` e `docker compose up`; verificar que o container continua sem volume de dados
+- [ ] 6.4 Subir com `docker compose up --build`, conferir o app em `http://localhost:8080`, simular dados legados v1 no armazenamento local do navegador e verificar a migração para "Meu cronograma" com backup gravado, e confirmar persistência após `docker compose down` e `docker compose up`; verificar que o container continua sem volume de dados
 
 ## Workflow follow-up
 
