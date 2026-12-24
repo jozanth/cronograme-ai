@@ -1,6 +1,8 @@
 # Tasks
 
 > Pré-requisito: change `cronograma` implementado (app base, store, telas e Docker) e arquivado antes de arquivar este change, para que as specs principais das capabilities modificadas existam.
+>
+> As tarefas 1–6 foram implementadas e verificadas (registro ao final). As tarefas das seções 7–9 cobrem a ampliação de gerenciamento de cronogramas, favoritos/filtros e exclusão de registros e permanecem pendentes.
 
 ## 1. Modelo de dados e migração (schemaVersion 2)
 
@@ -44,8 +46,27 @@
 - [x] 6.3 Executar o roteiro manual de aceitação em pt-BR: criar três cronogramas, cadastrar disciplinas de mesmo nome em dois deles, conferir isolamento de grade, metas e registros, criar metas com e sem carga horária, conferir resumo e total consolidado, iniciar sessão e verificar bloqueio de troca e de criação com mensagem, indicador no Painel e "Retomar estudo", encerrar e conferir a atualização imediata, recarregar e conferir persistência e retorno ao Painel, e alternar o tema; verificar cada cenário das specs
 - [x] 6.4 Subir com `docker compose up --build`, conferir o app em `http://localhost:8080`, simular dados legados v1 no armazenamento local do navegador e verificar a migração para "Meu cronograma" com backup gravado, e confirmar persistência após `docker compose down` e `docker compose up`; verificar que o container continua sem volume de dados
 
+## 7. Modelo, domínio e store da ampliação
+
+- [ ] 7.1 Adicionar `favorite: boolean` (padrão `false`) ao tipo `Cronograma`, à coluna `favorite INTEGER NOT NULL DEFAULT 0` do SQLite, à validação de formato e à migração v1; garantir que bancos v2 existentes sem a coluna recebam `ALTER TABLE` antes da leitura; verificar com testes de round-trip, carga de banco v2 legado sem a coluna e migração v1 com favorito falso em `src/domain/storage.test.ts` e `src/domain/migration.test.ts`
+- [ ] 7.2 Implementar no domínio renomear cronograma (nome obrigatório e único ignorando o próprio cronograma, preservando `createdAt` e dados aninhados), favoritar, excluir cronograma com todos os dados aninhados, ordenar com favoritos sempre à frente por data de criação (mais recentes/mais antigos) e por nome (A–Z/Z–A em pt-BR) e filtrar Todos/Favoritos; verificar testes unitários de validação, preservação, ordenação, desempate estável e filtro
+- [ ] 7.3 Implementar no domínio a exclusão de registros por lista de IDs no cronograma selecionado, preservando os demais blocos da mesma sessão e expondo quantidade e tempo total dos selecionados para o resumo da confirmação; verificar testes de exclusão individual, em lote, parcial de sessão, IDs inexistentes e recálculo de totais/metas
+- [ ] 7.4 Adaptar store/reducer com ações de renomear, favoritar, excluir cronograma e excluir registros, guardas que bloqueiam renomear e excluir qualquer cronograma durante sessão ativa com mensagem em pt-BR (favoritar permitido), limpeza da seleção ao excluir o cronograma selecionado e persistência; verificar testes de store, bloqueios, total consolidado e recarga
+
+## 8. Painel, Registros e documentação
+
+- [ ] 8.1 Atualizar o Painel com favoritos sempre primeiro, filtro Todos/Favoritos (incluindo estado vazio com ação "Ver todos"), ordenação por data de criação e nome, estrela acessível, diálogo de renomear com validação pt-BR e exclusão em dois `<dialog>` (confirmação de certeza com foco inicial em Cancelar e sucesso contextual com Entendi), além dos alertas de bloqueio com sessão ativa; verificar testes RTL de foco/teclado/estados e `npm run build`
+- [ ] 8.2 Atualizar Registros com checkbox por registro na tabela e nos cards mobile, "Selecionar todos" com estado indeterminado, contador e ação "Excluir selecionados", confirmação com quantidade e tempo total, sucesso contextual, limpeza da seleção ao trocar de cronograma/sair da tela e atualização imediata de totais/metas/estado vazio; verificar testes RTL e `npm run build`
+- [ ] 8.3 Atualizar os READMEs (do change e da raiz) com gerenciamento de cronogramas (renomear, favoritar, excluir com confirmação, filtros e ordenação) e exclusão individual/em lote de registros; verificar que o texto corresponde ao comportamento implementado
+
+## 9. Integração e aceitação da ampliação
+
+- [ ] 9.1 Rodar `npm test`, `npm run build` e `openspec validate --all --strict --no-interactive` após a implementação da ampliação; verificar que todos terminam sem erros e que o change permanece válido
+- [ ] 9.2 Atualizar e executar o roteiro de aceitação em Chrome real cobrindo renomear e validações, favoritar com favoritos sempre primeiro, filtro, ordenações, exclusão de cronograma com Cancelar/Excluir/sucesso, seleção múltipla e exclusão individual/em lote de registros com recálculo de totais/metas/consolidado, bloqueios com sessão ativa e persistência após recarga; reconstruir a imagem Docker, validar `http://localhost:8080` e atualizar o registro de verificação com os resultados
+
 ## Registro de verificação
 
+- Os resultados abaixo cobrem as tarefas 1–6. A ampliação das seções 7–9 (gerenciamento de cronogramas, favoritos/filtros e exclusão de registros) ainda não foi implementada nem verificada.
 - `npm test`: 18 arquivos de teste, 175 testes passando, incluindo store v2, migração v1 → v2, SQLite WASM/OPFS, isolamento entre cronogramas, painel, navegação e bloqueios de sessão ativa.
 - `npm run build`: concluído sem erros (TypeScript + Vite).
 - `openspec validate --all --strict --no-interactive`: change `multiplos-cronogramas` aprovado (INFO esperados sobre specs principais ausentes até arquivar `cronograma`).

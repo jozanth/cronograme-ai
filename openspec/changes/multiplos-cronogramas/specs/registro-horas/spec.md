@@ -115,3 +115,49 @@ O sistema SHALL exibir, no cronograma selecionado, o histórico dos blocos regis
 #### Scenario: Isolar histórico por cronograma
 - **WHEN** existem sessões registradas em cronogramas diferentes
 - **THEN** o histórico do cronograma selecionado exibe apenas as sessões desse cronograma
+
+## ADDED Requirements
+
+### Requirement: Exclusão individual e em lote de registros
+
+O sistema SHALL permitir selecionar um ou mais registros do histórico do cronograma selecionado e excluí-los após confirmação explícita em um `<dialog>`. A exclusão MUST remover somente os registros selecionados, preservar os demais blocos e recalcular imediatamente totais, progresso das metas e total consolidado do painel, persistindo a alteração.
+
+#### Scenario: Selecionar registro para exclusão
+- **WHEN** o usuário marca o controle de seleção de um registro na tabela ou no card do histórico
+- **THEN** o registro fica selecionado e a ação de excluir selecionados é habilitada com a contagem de registros selecionados
+
+#### Scenario: Selecionar todos os registros
+- **WHEN** o usuário aciona a seleção de todos os registros do histórico
+- **THEN** todos os registros do cronograma selecionado ficam selecionados e o controle de seleção total reflete o estado parcial quando apenas parte deles está marcada
+
+#### Scenario: Excluir um único registro
+- **WHEN** o usuário seleciona um registro, aciona a exclusão e confirma no diálogo
+- **THEN** somente esse registro é removido, os demais blocos da mesma sessão são preservados e os totais, o progresso das metas e o total consolidado são atualizados imediatamente
+
+#### Scenario: Excluir vários registros de uma vez
+- **WHEN** o usuário seleciona dois ou mais registros, aciona a exclusão e confirma no diálogo
+- **THEN** todos os registros selecionados são removidos na mesma operação, os não selecionados permanecem e os totais e o progresso das metas são recalculados imediatamente
+
+#### Scenario: Confirmação da exclusão de registros
+- **WHEN** o usuário aciona a exclusão dos registros selecionados
+- **THEN** um diálogo de confirmação informa a quantidade e o tempo total dos registros que serão excluídos permanentemente, que os totais e o progresso das metas serão recalculados e que a ação não pode ser desfeita, com botões Cancelar e Excluir e foco inicial em Cancelar
+
+#### Scenario: Cancelar exclusão de registros
+- **WHEN** o usuário cancela, pressiona Esc ou fecha o diálogo de confirmação
+- **THEN** nenhum registro é removido e a seleção é mantida
+
+#### Scenario: Sucesso da exclusão de registros
+- **WHEN** a exclusão dos registros selecionados é concluída
+- **THEN** o sistema exibe um modal de sucesso contextual com a quantidade de registros excluídos, limpa a seleção e posiciona o foco inicial no botão Entendi
+
+#### Scenario: Excluir todos os registros do histórico
+- **WHEN** todos os registros do cronograma selecionado são excluídos
+- **THEN** o histórico exibe o estado vazio de nenhum bloco registrado e os totais ficam zerados
+
+#### Scenario: Limpar seleção ao trocar de cronograma
+- **WHEN** o usuário troca o cronograma selecionado ou sai da tela de Registros
+- **THEN** a seleção de registros é limpa e nenhum registro de outro cronograma é afetado
+
+#### Scenario: Preservar exclusão de registros após recarregar
+- **WHEN** o usuário exclui registros e recarrega a página no mesmo navegador
+- **THEN** os registros excluídos não retornam e os totais e o progresso das metas permanecem recalculados
