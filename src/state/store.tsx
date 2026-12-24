@@ -1,16 +1,21 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useReducer,
   useRef,
+  useState,
   type Dispatch,
   type ReactNode,
 } from 'react';
 import {
+  addCronograma,
   addDiscipline,
   addScheduleEntry,
   addSubtopic,
+  canSwitchCronograma,
+  findCronograma,
   removeDiscipline,
   removeGoal,
   removeScheduleEntry,
@@ -21,184 +26,422 @@ import {
   updateScheduleEntry,
   updateSubtopic,
 } from '../domain/planning';
-import {
-  advanceSession,
-  completeSessionFromAdvance,
-  recoverInterruptedSession,
-} from '../domain/timer';
+import { advanceSession, recoverInterruptedSession } from '../domain/timer';
 import { loadState, saveState } from '../domain/storage';
-import type {
-  AppState,
-  SessionRecord,
-  SessionSnapshot,
-  TimerPreset,
+import { createId } from '../domain/time';
+import {
+  SCHEMA_VERSION,
+  type AppState,
+  type Cronograma,
+  type SessionRecord,
+  type SessionSnapshot,
+  type TimerPreset,
 } from '../domain/types';
-import type { GoalDraft, ScheduleDraft } from '../domain/validation';
+import type {
+  GoalDraft,
+  GoalScopeDraft,
+  ScheduleDraft,
+} from '../domain/validation';
+
+export type AppView = 'painel' | 'planejamento' | 'estudar' | 'registros';
+
+export interface NavigationState {
+  view: AppView;
+  selectedCronogramaId?: string;
+}
 
 export type AppAction =
-  | { type: 'discipline/add'; name: string; subtopicsEnabled?: boolean; now?: number; id?: string }
+  | { type: 'cronograma/add'; name: string; now?: number; id?: string }
+  | {
+      type: 'discipline/add';
+      cronogramaId: string;
+      name: string;
+      subtopicsEnabled?: boolean;
+      now?: number;
+      id?: string;
+    }
   | {
       type: 'discipline/update';
+      cronogramaId: string;
       id: string;
       name?: string;
       subtopicsEnabled?: boolean;
       now?: number;
     }
-  | { type: 'discipline/remove'; id: string }
-  | { type: 'subtopic/add'; disciplineId: string; name: string; now?: number; id?: string }
-  | { type: 'subtopic/update'; disciplineId: string; subtopicId: string; name: string; now?: number }
-  | { type: 'subtopic/remove'; disciplineId: string; subtopicId: string; now?: number }
-  | { type: 'subtopic/toggle'; disciplineId: string; enabled: boolean; now?: number }
-  | { type: 'schedule/add'; draft: ScheduleDraft; id?: string }
-  | { type: 'schedule/update'; id: string; draft: ScheduleDraft }
-  | { type: 'schedule/remove'; id: string }
-  | ({ type: 'goal/save'; disciplineId: string; id?: string } & GoalDraft)
-  | { type: 'goal/remove'; goalId: string }
-  | { type: 'session/start'; snapshot: SessionSnapshot; preset: TimerPreset; now?: number }
+  | { type: 'discipline/remove'; cronogramaId: string; id: string }
+  | {
+      type: 'subtopic/add';
+      cronogramaId: string;
+      disciplineId: string;
+      name: string;
+      now?: number;
+      id?: string;
+    }
+  | {
+      type: 'subtopic/update';
+      cronogramaId: string;
+      disciplineId: string;
+      subtopicId: string;
+      name: string;
+      now?: number;
+    }
+  | {
+      type: 'subtopic/remove';
+      cronogramaId: string;
+      disciplineId: string;
+      subtopicId: string;
+      now?: number;
+    }
+  | {
+      type: 'subtopic/toggle';
+      cronogramaId: string;
+      disciplineId: string;
+      enabled: boolean;
+      now?: number;
+    }
+  | { type: 'schedule/add'; cronogramaId: string; draft: ScheduleDraft; id?: string }
+  | { type: 'schedule/update'; cronogramaId: string; id: string; draft: ScheduleDraft }
+  | { type: 'schedule/remove'; cronogramaId: string; id: string }
+  | ({
+      type: 'goal/save';
+      cronogramaId: string;
+      disciplineId: string;
+      /** ID de meta existente para edição; ausente cria nova meta. */
+      id?: string;
+      /** ID opcional para uma nova meta. */
+      newId?: string;
+    } & GoalDraft &
+      GoalScopeDraft)
+  | { type: 'goal/remove'; cronogramaId: string; goalId: string }
+  | {
+      type: 'session/start';
+      snapshot: SessionSnapshot;
+      preset: TimerPreset;
+      now?: number;
+      /** Falso no modo Dia da grade: não sobrescreve presets das disciplinas. */
+      updatePresets?: boolean;
+    }
   | { type: 'session/update'; snapshot: SessionSnapshot }
-  | { type: 'session/finish'; record: SessionRecord; sessionId?: string };
+  | {
+      type: 'session/advance';
+      snapshot: SessionSnapshot;
+      records: SessionRecord[];
+      completed: boolean;
+    }
+  | { type: 'session/finish'; records: SessionRecord[]; sessionId?: string };
+
+function replaceCronograma(state: AppState, cronograma: Cronograma): AppState {
+  return {
+    ...state,
+    schemaVersion: SCHEMA_VERSION,
+    cronogramas: state.cronogramas.map((item) =>
+      item.id === cronograma.id ? cronograma : item,
+    ),
+  };
+}
+
+function applyCronogramaResult(
+  state: AppState,
+  result: { ok: true; value: Cronograma } | { ok: false; error: string },
+): AppState {
+  return result.ok ? replaceCronograma(state, result.value) : state;
+}
+
+function isSameBlock(existing: SessionRecord, incoming: SessionRecord): boolean {
+  if (existing.id === incoming.id) return true;
+  return (
+    incoming.sessionId !== undefined &&
+    incoming.blockIndex !== undefined &&
+    existing.sessionId === incoming.sessionId &&
+    existing.blockIndex === incoming.blockIndex
+  );
+}
+
+function addRecords(
+  state: AppState,
+  cronogramaId: string,
+  records: SessionRecord[],
+): AppState {
+  if (records.length === 0) return state;
+  const cronograma = findCronograma(state, cronogramaId);
+  if (!cronograma) return state;
+  let sessions = cronograma.sessions;
+  let changed = false;
+  for (const record of records) {
+    if (sessions.some((existing) => isSameBlock(existing, record))) continue;
+    sessions = [...sessions, record];
+    changed = true;
+  }
+  if (!changed) return state;
+  return replaceCronograma(state, { ...cronograma, sessions });
+}
 
 /** Aplica uma ação de domínio sobre o estado persistido. */
 export function appReducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
-    case 'discipline/add': {
-      const result = addDiscipline(
+    case 'cronograma/add': {
+      const result = addCronograma(
         state,
-        { name: action.name, subtopicsEnabled: action.subtopicsEnabled },
+        { name: action.name },
         action.now,
         action.id,
       );
       return result.ok ? result.value : state;
+    }
+    case 'discipline/add': {
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(
+        state,
+        addDiscipline(
+          cronograma,
+          { name: action.name, subtopicsEnabled: action.subtopicsEnabled },
+          action.now,
+          action.id,
+        ),
+      );
     }
     case 'discipline/update': {
-      const result = updateDiscipline(
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(
         state,
-        action.id,
-        { name: action.name, subtopicsEnabled: action.subtopicsEnabled },
-        action.now,
+        updateDiscipline(
+          cronograma,
+          action.id,
+          { name: action.name, subtopicsEnabled: action.subtopicsEnabled },
+          action.now,
+        ),
       );
-      return result.ok ? result.value : state;
     }
     case 'discipline/remove': {
-      const result = removeDiscipline(state, action.id);
-      return result.ok ? result.value : state;
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(state, removeDiscipline(cronograma, action.id));
     }
     case 'subtopic/add': {
-      const result = addSubtopic(state, action.disciplineId, action.name, action.now, action.id);
-      return result.ok ? result.value : state;
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(
+        state,
+        addSubtopic(
+          cronograma,
+          action.disciplineId,
+          action.name,
+          action.now,
+          action.id,
+        ),
+      );
     }
     case 'subtopic/update': {
-      const result = updateSubtopic(
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(
         state,
-        action.disciplineId,
-        action.subtopicId,
-        action.name,
-        action.now,
+        updateSubtopic(
+          cronograma,
+          action.disciplineId,
+          action.subtopicId,
+          action.name,
+          action.now,
+        ),
       );
-      return result.ok ? result.value : state;
     }
     case 'subtopic/remove': {
-      const result = removeSubtopic(state, action.disciplineId, action.subtopicId, action.now);
-      return result.ok ? result.value : state;
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(
+        state,
+        removeSubtopic(
+          cronograma,
+          action.disciplineId,
+          action.subtopicId,
+          action.now,
+        ),
+      );
     }
     case 'subtopic/toggle': {
-      const result = setSubtopicsEnabled(state, action.disciplineId, action.enabled, action.now);
-      return result.ok ? result.value : state;
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(
+        state,
+        setSubtopicsEnabled(
+          cronograma,
+          action.disciplineId,
+          action.enabled,
+          action.now,
+        ),
+      );
     }
     case 'schedule/add': {
-      const result = addScheduleEntry(state, action.draft, action.id);
-      return result.ok ? result.value : state;
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(
+        state,
+        addScheduleEntry(cronograma, action.draft, action.id),
+      );
     }
     case 'schedule/update': {
-      const result = updateScheduleEntry(state, action.id, action.draft);
-      return result.ok ? result.value : state;
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(
+        state,
+        updateScheduleEntry(cronograma, action.id, action.draft),
+      );
     }
     case 'schedule/remove': {
-      const result = removeScheduleEntry(state, action.id);
-      return result.ok ? result.value : state;
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(
+        state,
+        removeScheduleEntry(cronograma, action.id),
+      );
     }
     case 'goal/save': {
-      const result = saveGoal(
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(
         state,
-        {
-          disciplineId: action.disciplineId,
-          targetMinutes: action.targetMinutes,
-          deadline: action.deadline,
-        },
-        action.id,
+        saveGoal(
+          cronograma,
+          {
+            disciplineId: action.disciplineId,
+            targetMinutes: action.targetMinutes,
+            deadline: action.deadline,
+            scope: action.scope,
+            subtopicIds: action.subtopicIds,
+            id: action.id,
+          },
+          action.newId,
+        ),
       );
-      return result.ok ? result.value : state;
     }
     case 'goal/remove': {
-      const result = removeGoal(state, action.goalId);
-      return result.ok ? result.value : state;
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(state, removeGoal(cronograma, action.goalId));
     }
     case 'session/start': {
       if (state.activeSession !== null) return state;
+      const originIndex = state.cronogramas.findIndex(
+        (cronograma) => cronograma.id === action.snapshot.cronogramaId,
+      );
+      if (originIndex < 0) return state;
       const changedAt = action.now ?? action.snapshot.startedAt;
+      const origin = state.cronogramas[originIndex];
+      let cronograma = origin;
+      if (action.updatePresets !== false) {
+        const participants = new Set(
+          action.snapshot.blocks.map((block) => block.disciplineId),
+        );
+        cronograma = {
+          ...origin,
+          disciplines: origin.disciplines.map((discipline) =>
+            participants.has(discipline.id)
+              ? {
+                  ...discipline,
+                  timerPreset: { ...action.preset },
+                  updatedAt: changedAt,
+                }
+              : discipline,
+          ),
+        };
+      }
+      const cronogramas = state.cronogramas.map((item, index) =>
+        index === originIndex ? cronograma : item,
+      );
       return {
         ...state,
-        disciplines: state.disciplines.map((discipline) =>
-          discipline.id === action.snapshot.disciplineId
-            ? {
-                ...discipline,
-                timerPreset: { ...action.preset },
-                updatedAt: changedAt,
-              }
-            : discipline,
-        ),
+        schemaVersion: SCHEMA_VERSION,
+        cronogramas,
         activeSession: { ...action.snapshot, preset: { ...action.preset } },
       };
     }
     case 'session/update': {
-      if (!state.activeSession || state.activeSession.id !== action.snapshot.id) return state;
+      if (!state.activeSession || state.activeSession.id !== action.snapshot.id) {
+        return state;
+      }
       return { ...state, activeSession: { ...action.snapshot } };
+    }
+    case 'session/advance': {
+      if (!state.activeSession || state.activeSession.id !== action.snapshot.id) {
+        return state;
+      }
+      const withRecords = addRecords(
+        state,
+        state.activeSession.cronogramaId,
+        action.records,
+      );
+      return {
+        ...withRecords,
+        activeSession: action.completed ? null : { ...action.snapshot },
+      };
     }
     case 'session/finish': {
       if (!state.activeSession) return state;
-      if (action.sessionId && state.activeSession.id !== action.sessionId) return state;
-      const records = state.records.some((record) => record.id === action.record.id)
-        ? state.records
-        : [...state.records, action.record];
-      return { ...state, records, activeSession: null };
+      if (action.sessionId && state.activeSession.id !== action.sessionId) {
+        return state;
+      }
+      const originId = state.activeSession.cronogramaId;
+      const withRecords = addRecords(state, originId, action.records);
+      return { ...withRecords, activeSession: null };
     }
   }
 }
 
+const ORPHAN_ACTIVE_SESSION_WARNING =
+  'A sessão ativa foi descartada porque o cronograma de origem não existe mais. Nenhum registro foi criado.';
+
+const STORAGE_WARNING =
+  'Não foi possível salvar os dados neste navegador. Verifique o espaço disponível.';
+
 interface StoreContainer {
   app: AppState;
   warning: string | null;
+  notice: string | null;
   storageError: boolean;
 }
 
 type ContainerAction =
   | AppAction
   | { type: 'load/dismiss-warning' }
+  | { type: 'load/dismiss-notice' }
   | { type: 'storage/result'; ok: boolean };
 
 function createInitialContainer(): StoreContainer {
-  const { state, warning } = loadState();
-  if (!state.activeSession) {
-    return { app: state, warning, storageError: false };
+  const loaded = loadState();
+  let app = loaded.state;
+  let warning = loaded.warning;
+
+  if (app.activeSession) {
+    const active = app.activeSession;
+    if (!findCronograma(app, active.cronogramaId)) {
+      app = { ...app, activeSession: null };
+      warning = warning ?? ORPHAN_ACTIVE_SESSION_WARNING;
+    } else {
+      const recovered = recoverInterruptedSession(active);
+      app = { ...app, activeSession: null };
+      app = addRecords(app, active.cronogramaId, recovered.records);
+    }
   }
-  // Sessão ativa encontrada ao carregar: encerrada como interrompida.
-  const record = recoverInterruptedSession(state.activeSession, state.activeSession.id);
-  const alreadyRecorded = state.records.some((item) => item.id === record.id);
+
   return {
-    app: {
-      ...state,
-      records: alreadyRecorded ? state.records : [...state.records, record],
-      activeSession: null,
-    },
+    app,
     warning,
+    notice: loaded.notice,
     storageError: false,
   };
 }
 
-function containerReducer(container: StoreContainer, action: ContainerAction): StoreContainer {
+function containerReducer(
+  container: StoreContainer,
+  action: ContainerAction,
+): StoreContainer {
   switch (action.type) {
     case 'load/dismiss-warning':
       return container.warning ? { ...container, warning: null } : container;
+    case 'load/dismiss-notice':
+      return container.notice ? { ...container, notice: null } : container;
     case 'storage/result':
       return container.storageError === !action.ok
         ? container
@@ -210,29 +453,57 @@ function containerReducer(container: StoreContainer, action: ContainerAction): S
   }
 }
 
+export interface CreateCronogramaResult {
+  ok: boolean;
+  id?: string;
+  error?: string;
+}
+
 export interface AppStoreValue {
   state: AppState;
   dispatch: Dispatch<AppAction>;
   warning: string | null;
+  notice: string | null;
   storageError: boolean;
   dismissWarning: () => void;
+  dismissNotice: () => void;
+  navigation: NavigationState;
+  selectedCronograma: Cronograma | null;
+  /** Alerta inline do Painel (bloqueio de troca/criação ou seção sem seleção). */
+  panelAlert: string | null;
+  navigate: (sectionId: string) => void;
+  selectCronograma: (cronogramaId: string) => boolean;
+  requestCreateCronograma: () => boolean;
+  createCronograma: (name: string) => CreateCronogramaResult;
+  resumeActiveSession: () => void;
 }
 
 const StoreContext = createContext<AppStoreValue | null>(null);
 
 export function AppStoreProvider({ children }: { children: ReactNode }) {
-  const [container, dispatch] = useReducer(containerReducer, undefined, createInitialContainer);
+  const [container, dispatch] = useReducer(
+    containerReducer,
+    undefined,
+    createInitialContainer,
+  );
   const latestAppRef = useRef(container.app);
   latestAppRef.current = container.app;
 
-  // Persiste a cada alteração (inclusive estado inicial recuperado).
+  const [navigation, setNavigation] = useState<NavigationState>({
+    view: 'painel',
+  });
+  const navigationRef = useRef(navigation);
+  navigationRef.current = navigation;
+  const [panelAlert, setPanelAlert] = useState<string | null>(null);
+
+  // Persiste a cada alteração (inclusive estado inicial recuperado ou migrado).
   useEffect(() => {
     const ok = saveState(container.app);
     dispatch({ type: 'storage/result', ok });
   }, [container.app]);
 
   // Snapshot de melhor esforço ao ocultar a aba ou sair: recalcula o avanço
-  // por timestamp, grava o heartbeat imediatamente e atualiza o estado.
+  // por timestamp, grava registros de blocos concluídos e o heartbeat.
   useEffect(() => {
     const flushActiveSession = () => {
       const current = latestAppRef.current;
@@ -240,18 +511,23 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       if (!active) return;
       const now = Date.now();
       const advanced = advanceSession(active, now);
-      if (advanced.completed) {
-        const record = completeSessionFromAdvance(advanced, now);
-        const next: AppState = { ...current, activeSession: null, records: [...current.records, record] };
-        latestAppRef.current = next;
-        saveState(next);
-        dispatch({ type: 'session/finish', record, sessionId: active.id });
-        return;
-      }
-      const next: AppState = { ...current, activeSession: advanced.snapshot };
+      const action: AppAction = advanced.completed
+        ? {
+            type: 'session/finish',
+            records: advanced.completedRecords,
+            sessionId: active.id,
+          }
+        : {
+            type: 'session/advance',
+            snapshot: advanced.snapshot,
+            records: advanced.completedRecords,
+            completed: false,
+          };
+      const next = appReducer(current, action);
+      if (next === current) return;
       latestAppRef.current = next;
       saveState(next);
-      dispatch({ type: 'session/update', snapshot: advanced.snapshot });
+      dispatch(action);
     };
 
     const onVisibilityChange = () => {
@@ -265,13 +541,110 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const dismissWarning = () => dispatch({ type: 'load/dismiss-warning' });
+  const dismissWarning = useCallback(
+    () => dispatch({ type: 'load/dismiss-warning' }),
+    [],
+  );
+  const dismissNotice = useCallback(
+    () => dispatch({ type: 'load/dismiss-notice' }),
+    [],
+  );
+
+  const navigate = useCallback((sectionId: string) => {
+    const current = latestAppRef.current;
+    if (sectionId === 'painel') {
+      setPanelAlert(null);
+      setNavigation((previous) => ({ ...previous, view: 'painel' }));
+      return;
+    }
+    if (
+      sectionId !== 'planejamento' &&
+      sectionId !== 'estudar' &&
+      sectionId !== 'registros'
+    ) {
+      return;
+    }
+    const selectedId = navigationRef.current.selectedCronogramaId;
+    const selected = findCronograma(current, selectedId);
+    if (!selected) {
+      setPanelAlert(
+        'Selecione ou crie um cronograma no Painel para acessar Planejamento, Estudar e Registros.',
+      );
+      setNavigation((previous) => ({ ...previous, view: 'painel' }));
+      return;
+    }
+    setPanelAlert(null);
+    setNavigation((previous) => ({ ...previous, view: sectionId }));
+  }, []);
+
+  const selectCronograma = useCallback((cronogramaId: string) => {
+    const current = latestAppRef.current;
+    const target = findCronograma(current, cronogramaId);
+    if (!target) return false;
+    if (!canSwitchCronograma(current, cronogramaId)) {
+      const originName = current.activeSession?.cronogramaName ?? 'outro cronograma';
+      setPanelAlert(
+        `Conclua ou encerre a sessão ativa em "${originName}" para trocar de cronograma.`,
+      );
+      return false;
+    }
+    setPanelAlert(null);
+    setNavigation({ view: 'planejamento', selectedCronogramaId: cronogramaId });
+    return true;
+  }, []);
+
+  const requestCreateCronograma = useCallback(() => {
+    const current = latestAppRef.current;
+    if (current.activeSession) {
+      const originName =
+        current.activeSession.cronogramaName ?? 'outro cronograma';
+      setPanelAlert(
+        `Conclua ou encerre a sessão ativa em "${originName}" para criar um novo cronograma.`,
+      );
+      return false;
+    }
+    setPanelAlert(null);
+    return true;
+  }, []);
+
+  const createCronograma = useCallback((name: string): CreateCronogramaResult => {
+    const current = latestAppRef.current;
+    if (current.activeSession) {
+      const originName =
+        current.activeSession.cronogramaName ?? 'outro cronograma';
+      const message = `Conclua ou encerre a sessão ativa em "${originName}" para criar um novo cronograma.`;
+      setPanelAlert(message);
+      return { ok: false, error: message };
+    }
+    const now = Date.now();
+    const id = createId('cron');
+    const result = addCronograma(current, { name }, now, id);
+    if (!result.ok) return { ok: false, error: result.error };
+    const action: AppAction = { type: 'cronograma/add', name, now, id };
+    const next = appReducer(current, action);
+    dispatch(action);
+    latestAppRef.current = next;
+    setPanelAlert(null);
+    setNavigation({ view: 'planejamento', selectedCronogramaId: id });
+    return { ok: true, id };
+  }, []);
+
+  const resumeActiveSession = useCallback(() => {
+    const current = latestAppRef.current;
+    const active = current.activeSession;
+    if (!active || !findCronograma(current, active.cronogramaId)) return;
+    setPanelAlert(null);
+    setNavigation({
+      view: 'estudar',
+      selectedCronogramaId: active.cronogramaId,
+    });
+  }, []);
+
+  const selectedCronograma =
+    findCronograma(container.app, navigation.selectedCronogramaId) ?? null;
 
   const warning =
-    container.warning ??
-    (container.storageError
-      ? 'Não foi possível salvar os dados neste navegador. Verifique o espaço disponível.'
-      : null);
+    container.warning ?? (container.storageError ? STORAGE_WARNING : null);
 
   return (
     <StoreContext.Provider
@@ -279,8 +652,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         state: container.app,
         dispatch,
         warning,
+        notice: container.notice,
         storageError: container.storageError,
         dismissWarning,
+        dismissNotice,
+        navigation,
+        selectedCronograma,
+        panelAlert,
+        navigate,
+        selectCronograma,
+        requestCreateCronograma,
+        createCronograma,
+        resumeActiveSession,
       }}
     >
       {children}

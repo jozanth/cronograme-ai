@@ -2,32 +2,16 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetAlarm } from './alarm';
 import App from './App';
-import { STATE_STORAGE_KEY } from './domain/storage';
+import { loadState } from './domain/storage';
 import {
-  createInitialState,
-  type AppState,
-  type Discipline,
-  type Goal,
-} from './domain/types';
+  makeCronograma,
+  makeDiscipline,
+  makeGoal,
+  makeState,
+  seedState,
+} from './test/fixtures';
 
 const START = new Date(2026, 11, 22, 10, 0, 0).getTime();
-
-function seed(overrides: Partial<AppState>) {
-  const state: AppState = { ...createInitialState(), ...overrides };
-  window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(state));
-}
-
-const discipline: Discipline = {
-  id: 'd1',
-  name: 'Matemática',
-  subtopicsEnabled: false,
-  subtopics: [],
-  timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 0 },
-  createdAt: 1,
-  updatedAt: 1,
-};
-
-const goal: Goal = { id: 'g1', disciplineId: 'd1', targetMinutes: 2 };
 
 describe('Integração das telas do app', () => {
   beforeEach(() => {
@@ -40,17 +24,43 @@ describe('Integração das telas do app', () => {
     vi.unstubAllGlobals();
   });
 
-  it('conclui uma sessão em Estudar e atualiza Registros e metas sem recarregar', () => {
-    seed({ disciplines: [discipline], goals: [goal] });
+  it('conclui uma sessão em Estudar, atualiza Registros, metas e Painel e isola outro cronograma', () => {
+    seedState(
+      makeState([
+        makeCronograma('c1', 'Faculdade', {
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              timerPreset: { focusMinutes: 25, breakMinutes: 5, pauses: 0 },
+            }),
+          ],
+          goals: [makeGoal('g1', 'd1', { targetMinutes: 2 })],
+        }),
+      ]),
+    );
     const { unmount } = render(<App />);
 
+    // Abre no Painel e seleciona o cronograma para acessar Planejamento.
+    expect(screen.getByRole('heading', { level: 1, name: 'Painel' })).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Selecionar cronograma Faculdade' }),
+    );
     expect(screen.getByRole('heading', { level: 1, name: 'Planejamento' })).toBeInTheDocument();
+    expect(screen.getByTestId('cronograma-contexto')).toHaveTextContent(
+      'Cronograma: Faculdade',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Estudar' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Estudar' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Disciplina'), { target: { value: 'd1' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    expect(screen.getByLabelText('Foco (minutos)')).toHaveValue(25);
     expect(screen.getByLabelText('Quantidade de pausas')).toHaveValue(0);
+
+    // Ajusta o preset confirmado manualmente: 1 min de foco, 1 min de intervalo, 0 pausas.
+    fireEvent.change(screen.getByLabelText('Foco (minutos)'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Intervalo (minutos)'), {
+      target: { value: '1' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
     expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
 
@@ -61,28 +71,83 @@ describe('Integração das telas do app', () => {
     expect(screen.getByText('Sessão concluída')).toBeInTheDocument();
     expect(screen.getByText('Preparar sessão')).toBeInTheDocument();
 
+    // O preset confirmado foi salvo na disciplina participante.
+    expect(loadState().state.cronogramas[0].disciplines[0].timerPreset).toEqual({
+      focusMinutes: 1,
+      breakMinutes: 1,
+      pauses: 0,
+    });
+
     fireEvent.click(screen.getByRole('button', { name: 'Registros' }));
     expect(screen.getByTestId('day-total')).toHaveTextContent('0h 01min');
-    const row = within(screen.getByRole('table')).getAllByRole('row')[1];
-    expect(within(row).getByText('Matemática')).toBeInTheDocument();
-    expect(within(row).getByText('Concluída')).toBeInTheDocument();
-    expect(within(row).getByText('0h 01min')).toBeInTheDocument();
+    expect(screen.getByTestId('accumulated-total')).toHaveTextContent('0h 01min');
+    const rows = within(screen.getByRole('table')).getAllByRole('row');
+    expect(rows).toHaveLength(2);
+    expect(within(rows[1]).getByText('Matemática')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Bloco 1')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Concluída')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('0h 01min')).toBeInTheDocument();
 
-    // Metas refletem imediatamente o novo registro.
+    // Metas refletem imediatamente o novo registro por escopo.
     fireEvent.click(screen.getByRole('button', { name: 'Planejamento' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Metas' }));
     expect(screen.getByText('0h 01min de 0h 02min')).toBeInTheDocument();
     expect(
-      screen.getByRole('progressbar', { name: 'Progresso da meta de Matemática' }),
+      screen.getByRole('progressbar', {
+        name: 'Progresso da meta de Matemática (Disciplina inteira)',
+      }),
     ).toHaveAttribute('aria-valuenow', '60');
 
-    // Recarregar mantém registro e progresso no mesmo navegador.
+    // O Painel consolida o dia e contabiliza a meta ainda não atingida.
+    fireEvent.click(screen.getByRole('button', { name: 'Painel' }));
+    expect(screen.getByTestId('combined-day-total')).toHaveTextContent('0h 01min');
+    const card = screen.getByTestId('cronograma-card-c1');
+    expect(within(card).getAllByText('0h 01min')).toHaveLength(2);
+    expect(within(card).getByText('0 de 1 metas com carga horária')).toBeInTheDocument();
+    expect(screen.queryByTestId('active-session-banner')).not.toBeInTheDocument();
+
+    // Recarregar volta ao Painel com os dados persistidos.
     unmount();
     render(<App />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Painel' })).toBeInTheDocument();
+    expect(screen.getByTestId('combined-day-total')).toHaveTextContent('0h 01min');
+    expect(
+      within(screen.getByTestId('cronograma-card-c1')).getByText(
+        '0 de 1 metas com carga horária',
+      ),
+    ).toBeInTheDocument();
+
+    // Cria um segundo cronograma vazio, que não herda disciplinas nem sessões.
+    fireEvent.click(screen.getByRole('button', { name: 'Novo cronograma' }));
+    const dialog = screen.getByRole('dialog', { name: 'Novo cronograma' });
+    fireEvent.change(within(dialog).getByLabelText('Nome do cronograma'), {
+      target: { value: 'Trabalho' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Criar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('cronograma-contexto')).toHaveTextContent(
+      'Cronograma: Trabalho',
+    );
+    expect(screen.getByText('Nenhuma disciplina cadastrada')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Registros' }));
+    expect(screen.getByTestId('cronograma-contexto')).toHaveTextContent(
+      'Cronograma: Trabalho',
+    );
+    expect(screen.getByTestId('day-total')).toHaveTextContent('0h 00min');
+    expect(screen.getByText('Nenhum bloco registrado')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+
+    // Ao voltar ao Painel e selecionar Faculdade, os dados originais permanecem.
+    fireEvent.click(screen.getByRole('button', { name: 'Painel' }));
+    expect(screen.getByTestId('combined-day-total')).toHaveTextContent('0h 01min');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Selecionar cronograma Faculdade' }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Registros' }));
     expect(screen.getByTestId('day-total')).toHaveTextContent('0h 01min');
-    const persistedRow = within(screen.getByRole('table')).getAllByRole('row')[1];
-    expect(within(persistedRow).getByText('Matemática')).toBeInTheDocument();
-    expect(screen.getByTestId('accumulated-total')).toHaveTextContent('0h 01min');
+    const persistedRows = within(screen.getByRole('table')).getAllByRole('row');
+    expect(within(persistedRows[1]).getByText('Matemática')).toBeInTheDocument();
+    expect(within(persistedRows[1]).getByText('Concluída')).toBeInTheDocument();
   });
 });

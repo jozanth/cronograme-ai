@@ -3,6 +3,7 @@ import { playAlarm, unlockAlarm } from '../alarm';
 import {
   ArrowPathIcon,
   BellIcon,
+  ClockIcon,
   ExclamationTriangleIcon,
   PlayIcon,
   StopIcon,
@@ -13,19 +14,30 @@ import {
   Button,
   Card,
   CardHeader,
+  CheckboxInput,
   EmptyState,
   ProgressBar,
   SelectInput,
+  Tabs,
   TextInput,
   cn,
 } from '../components/ui';
 import { disciplineHasSubtopics } from '../domain/planning';
 import {
+  buildGradeDayBlocks,
+  buildManualBlocks,
+  gradeDayPauses,
+  validateGradeBreakMinutes,
+  type ManualOrganization,
+  type ManualSelection,
+} from '../domain/sessionPlan';
+import {
   advanceSession,
   calculateFocusSeconds,
-  completeSessionFromAdvance,
   createSessionSnapshot,
+  currentDisplayBlock,
   currentPhase,
+  currentPhaseSeconds,
   finishSessionManually,
   focusBlockProgress,
   freezeSession,
@@ -33,21 +45,26 @@ import {
   getRemainingSeconds,
   resumeSession,
 } from '../domain/timer';
-import { formatCountdown, formatDuration } from '../domain/time';
+import {
+  DAY_OF_WEEK_LABELS,
+  dayOfWeekLabel,
+  formatCountdown,
+  formatDuration,
+} from '../domain/time';
 import {
   DEFAULT_TIMER_PRESET,
+  type Cronograma,
   type SessionStatus,
-  type Subtopic,
+  type TimerPreset,
 } from '../domain/types';
 import { validateTimerPreset } from '../domain/validation';
 import { useAppStore } from '../state/store';
 
 interface FormErrors {
-  discipline?: string;
-  subtopic?: string;
   focusMinutes?: string;
   breakMinutes?: string;
   pauses?: string;
+  gradeBreakMinutes?: string;
 }
 
 interface LastResult {
@@ -57,6 +74,16 @@ interface LastResult {
 
 const EMPTY_ERRORS: FormErrors = {};
 
+const MODE_TABS = [
+  { id: 'manual', label: 'Manual' },
+  { id: 'grade', label: 'Dia da grade' },
+];
+
+const DAY_OPTIONS = DAY_OF_WEEK_LABELS.map((label, value) => ({
+  value: String(value),
+  label,
+}));
+
 const ALARM_UNAVAILABLE_START =
   'O alarme sonoro não está disponível neste navegador. As mudanças de fase serão indicadas na tela.';
 const ALARM_UNAVAILABLE_TRANSITION =
@@ -64,16 +91,46 @@ const ALARM_UNAVAILABLE_TRANSITION =
 const ALARM_UNAVAILABLE_FINISH =
   'O alarme sonoro não pôde ser tocado. A conclusão da sessão foi indicada na tela.';
 
-export function EstudarScreen({ onNavigate }: { onNavigate?: (sectionId: string) => void }) {
-  const { state, dispatch } = useAppStore();
+export function EstudarScreen() {
+  const { selectedCronograma } = useAppStore();
+
+  if (!selectedCronograma) {
+    return (
+      <Card className="p-6">
+        <EmptyState
+          icon={<ClockIcon className="size-6" />}
+          title="Nenhum cronograma selecionado"
+          description="Selecione ou crie um cronograma no Painel para preparar uma sessão de estudo."
+        />
+      </Card>
+    );
+  }
+
+  return <EstudarContent key={selectedCronograma.id} cronograma={selectedCronograma} />;
+}
+
+function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
+  const { state, dispatch, navigate } = useAppStore();
   const activeSession = state.activeSession;
 
-  const [disciplineId, setDisciplineId] = useState('');
-  const [subtopicId, setSubtopicId] = useState('');
+  const [mode, setMode] = useState<'manual' | 'grade'>('manual');
+
+  // Modo manual
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [subtopicByDiscipline, setSubtopicByDiscipline] = useState<Record<string, string>>({});
+  const [organization, setOrganization] = useState<ManualOrganization>('alternar');
   const [focusMinutes, setFocusMinutes] = useState(String(DEFAULT_TIMER_PRESET.focusMinutes));
   const [breakMinutes, setBreakMinutes] = useState(String(DEFAULT_TIMER_PRESET.breakMinutes));
   const [pauses, setPauses] = useState(String(DEFAULT_TIMER_PRESET.pauses));
+
+  // Modo Dia da grade
+  const [gradeDay, setGradeDay] = useState(() => String(new Date().getDay()));
+  const [gradeBreakMinutes, setGradeBreakMinutes] = useState(
+    String(DEFAULT_TIMER_PRESET.breakMinutes),
+  );
+
   const [errors, setErrors] = useState<FormErrors>(EMPTY_ERRORS);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const [phaseNotice, setPhaseNotice] = useState<string | null>(null);
   const [alarmNotice, setAlarmNotice] = useState<string | null>(null);
@@ -92,36 +149,48 @@ export function EstudarScreen({ onNavigate }: { onNavigate?: (sectionId: string)
       setNow(currentTime);
       const advanced = advanceSession(activeSession, currentTime);
 
-      if (advanced.completed && advanced.completedAt !== null) {
+      if (advanced.completed) {
         if (finishedRef.current === activeSession.id) return;
         finishedRef.current = activeSession.id;
         if (advanced.transitions > 0) {
           const sounded = playAlarm();
           if (!sounded) setAlarmNotice(ALARM_UNAVAILABLE_FINISH);
         }
-        const record = completeSessionFromAdvance(advanced, currentTime);
-        setLastResult({ status: record.status, focusSeconds: record.focusSeconds });
+        setLastResult({
+          status: 'concluida',
+          focusSeconds: advanced.snapshot.focusSeconds,
+        });
         setPhaseNotice(null);
-        dispatch({ type: 'session/finish', record, sessionId: activeSession.id });
+        dispatch({
+          type: 'session/advance',
+          snapshot: advanced.snapshot,
+          records: advanced.completedRecords,
+          completed: true,
+        });
         return;
       }
 
       if (advanced.transitions > 0) {
-        const key = `${activeSession.id}:${advanced.snapshot.phaseIndex}:${advanced.snapshot.phaseStartedAt}`;
-        if (transitionKeyRef.current === key) return;
-        transitionKeyRef.current = key;
-
-        const sounded = playAlarm();
-        if (!sounded) setAlarmNotice(ALARM_UNAVAILABLE_TRANSITION);
-        const phase = currentPhase(advanced.snapshot);
-        setPhaseNotice(
-          phase === 'intervalo'
-            ? 'Foco concluído. Agora é hora do intervalo.'
-            : phase === 'foco'
-              ? 'Intervalo concluído. Hora de focar!'
-              : 'Sessão concluída.',
-        );
-        dispatch({ type: 'session/update', snapshot: advanced.snapshot });
+        const key = `${activeSession.id}:${advanced.snapshot.blockIndex}:${advanced.snapshot.phase}:${advanced.snapshot.phaseStartedAt}`;
+        if (transitionKeyRef.current !== key) {
+          transitionKeyRef.current = key;
+          const sounded = playAlarm();
+          if (!sounded) setAlarmNotice(ALARM_UNAVAILABLE_TRANSITION);
+          const phase = currentPhase(advanced.snapshot);
+          setPhaseNotice(
+            phase === 'intervalo'
+              ? 'Foco concluído. Agora é hora do intervalo.'
+              : phase === 'foco'
+                ? 'Intervalo concluído. Hora de focar!'
+                : 'Sessão concluída.',
+          );
+        }
+        dispatch({
+          type: 'session/advance',
+          snapshot: advanced.snapshot,
+          records: advanced.completedRecords,
+          completed: false,
+        });
       }
     };
 
@@ -130,77 +199,21 @@ export function EstudarScreen({ onNavigate }: { onNavigate?: (sectionId: string)
     return () => window.clearInterval(timer);
   }, [activeSession, dispatch]);
 
-  const selectedDiscipline = state.disciplines.find((item) => item.id === disciplineId);
-  const showSubtopic = selectedDiscipline ? disciplineHasSubtopics(selectedDiscipline) : false;
-
-  const disciplineOptions = [
-    { value: '', label: 'Selecione uma disciplina' },
-    ...state.disciplines.map((item) => ({ value: item.id, label: item.name })),
-  ];
-  const subtopicOptions = [
-    { value: '', label: 'Selecione um subtópico' },
-    ...(selectedDiscipline?.subtopics ?? []).map((item) => ({
-      value: item.id,
-      label: item.name,
-    })),
-  ];
-
-  const handleDisciplineChange = (nextId: string) => {
-    setDisciplineId(nextId);
-    setSubtopicId('');
-    const discipline = state.disciplines.find((item) => item.id === nextId);
-    const preset = discipline?.timerPreset ?? DEFAULT_TIMER_PRESET;
-    setFocusMinutes(String(preset.focusMinutes));
-    setBreakMinutes(String(preset.breakMinutes));
-    setPauses(String(preset.pauses));
-    setErrors((previous) => ({
-      discipline: undefined,
-      subtopic: undefined,
-      focusMinutes: previous.focusMinutes,
-      breakMinutes: previous.breakMinutes,
-      pauses: previous.pauses,
-    }));
-  };
-
-  const handleStart = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const nextErrors: FormErrors = {};
-    if (!selectedDiscipline) {
-      nextErrors.discipline = 'Selecione uma disciplina.';
-    }
-
-    let selectedSubtopic: Subtopic | undefined;
-    if (selectedDiscipline && showSubtopic) {
-      selectedSubtopic = selectedDiscipline.subtopics.find((item) => item.id === subtopicId);
-      if (!selectedSubtopic) {
-        nextErrors.subtopic = 'Selecione um subtópico da disciplina.';
-      }
-    }
-
-    const presetValidation = validateTimerPreset({ focusMinutes, breakMinutes, pauses });
-    if (!presetValidation.valid) {
-      Object.assign(nextErrors, presetValidation.errors);
-    }
-
-    if (
-      Object.keys(nextErrors).length > 0 ||
-      !selectedDiscipline ||
-      !presetValidation.preset
-    ) {
-      setErrors(nextErrors);
-      return;
-    }
-
-    setErrors(EMPTY_ERRORS);
+  const startSession = (
+    blocks: Parameters<typeof createSessionSnapshot>[0]['blocks'],
+    preset: TimerPreset,
+    breakSeconds: number,
+    updatePresets: boolean,
+  ) => {
     const unlocked = unlockAlarm();
     const startedAt = Date.now();
     const snapshot = createSessionSnapshot({
-      discipline: selectedDiscipline,
-      subtopic: selectedSubtopic,
-      preset: presetValidation.preset,
+      cronograma,
+      blocks,
+      preset,
+      breakSeconds,
       now: startedAt,
     });
-
     finishedRef.current = null;
     transitionKeyRef.current = null;
     setNow(startedAt);
@@ -210,9 +223,150 @@ export function EstudarScreen({ onNavigate }: { onNavigate?: (sectionId: string)
     dispatch({
       type: 'session/start',
       snapshot,
-      preset: presetValidation.preset,
+      preset,
       now: startedAt,
+      updatePresets,
     });
+  };
+
+  const toggleDiscipline = (id: string, checked: boolean) => {
+    const next = checked
+      ? selectedIds.includes(id)
+        ? selectedIds
+        : [...selectedIds, id]
+      : selectedIds.filter((item) => item !== id);
+
+    if ((next[0] ?? null) !== (selectedIds[0] ?? null)) {
+      const first = next[0]
+        ? cronograma.disciplines.find((item) => item.id === next[0])
+        : undefined;
+      const preset = first?.timerPreset ?? DEFAULT_TIMER_PRESET;
+      setFocusMinutes(String(preset.focusMinutes));
+      setBreakMinutes(String(preset.breakMinutes));
+      setPauses(String(preset.pauses));
+      setErrors((previous) => ({
+        ...previous,
+        focusMinutes: undefined,
+        breakMinutes: undefined,
+        pauses: undefined,
+      }));
+    }
+
+    setSelectedIds(next);
+    if (!checked) {
+      setSubtopicByDiscipline((previous) => {
+        if (!(id in previous)) return previous;
+        const copy = { ...previous };
+        delete copy[id];
+        return copy;
+      });
+    }
+    setFormError(null);
+  };
+
+  const moveDiscipline = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= selectedIds.length) return;
+    const next = [...selectedIds];
+    [next[index], next[target]] = [next[target], next[index]];
+    setSelectedIds(next);
+    setFormError(null);
+  };
+
+  const manualSelections: ManualSelection[] = selectedIds.map((id) => {
+    const subtopicId = subtopicByDiscipline[id];
+    return subtopicId ? { disciplineId: id, subtopicId } : { disciplineId: id };
+  });
+
+  const manualTimerValidation = validateTimerPreset({
+    focusMinutes,
+    breakMinutes,
+    pauses,
+  });
+  const manualPlan =
+    manualTimerValidation.valid && manualTimerValidation.preset && selectedIds.length > 0
+      ? buildManualBlocks(cronograma, {
+          selections: manualSelections,
+          organization,
+          pauses: manualTimerValidation.preset.pauses,
+          focusMinutes: manualTimerValidation.preset.focusMinutes,
+        })
+      : null;
+
+  const gradeBlocksResult = buildGradeDayBlocks(cronograma, Number(gradeDay));
+  const gradeBlocks = gradeBlocksResult.ok ? gradeBlocksResult.value : null;
+  const gradeError = gradeBlocksResult.ok ? null : gradeBlocksResult.error;
+  const gradePauses = gradeBlocks ? gradeDayPauses(gradeBlocks.length) : 0;
+
+  const handleStartManual = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setFormError(null);
+    const presetValidation = validateTimerPreset({
+      focusMinutes,
+      breakMinutes,
+      pauses,
+    });
+    const nextErrors: FormErrors = { ...presetValidation.errors };
+    if (selectedIds.length === 0) {
+      setErrors(nextErrors);
+      setFormError('Selecione ao menos uma disciplina para estudar.');
+      return;
+    }
+    if (!presetValidation.valid || !presetValidation.preset) {
+      setErrors(nextErrors);
+      return;
+    }
+    const result = buildManualBlocks(cronograma, {
+      selections: manualSelections,
+      organization,
+      pauses: presetValidation.preset.pauses,
+      focusMinutes: presetValidation.preset.focusMinutes,
+    });
+    if (!result.ok) {
+      setErrors(nextErrors);
+      setFormError(result.error);
+      return;
+    }
+    setErrors(EMPTY_ERRORS);
+    startSession(
+      result.value,
+      presetValidation.preset,
+      presetValidation.preset.breakMinutes * 60,
+      true,
+    );
+  };
+
+  const handleStartGrade = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setFormError(null);
+    const blocksResult = buildGradeDayBlocks(cronograma, Number(gradeDay));
+    if (!blocksResult.ok) {
+      setFormError(blocksResult.error);
+      return;
+    }
+    const breakValidation = validateGradeBreakMinutes(gradeBreakMinutes);
+    if (!breakValidation.valid || breakValidation.breakMinutes === null) {
+      setErrors({
+        ...errors,
+        gradeBreakMinutes:
+          breakValidation.error ??
+          'Informe uma duração de intervalo inteira de pelo menos 1 minuto.',
+      });
+      return;
+    }
+    setErrors(EMPTY_ERRORS);
+    const pausesCount = gradeDayPauses(blocksResult.value.length);
+    const referencePreset: TimerPreset = {
+      focusMinutes: Math.max(1, Math.round(blocksResult.value[0].focusSeconds / 60)),
+      breakMinutes: breakValidation.breakMinutes,
+      pauses: pausesCount,
+    };
+    startSession(
+      blocksResult.value,
+      referencePreset,
+      breakValidation.breakMinutes * 60,
+      false,
+    );
   };
 
   const handleEmergencyToggle = () => {
@@ -222,18 +376,33 @@ export function EstudarScreen({ onNavigate }: { onNavigate?: (sectionId: string)
 
     if (activeSession.frozenAt === null) {
       const frozen = freezeSession(activeSession, currentTime);
-      if (frozen.completed && frozen.completedAt !== null) {
+      if (frozen.completed) {
         if (finishedRef.current === activeSession.id) return;
         finishedRef.current = activeSession.id;
         const sounded = playAlarm();
         if (!sounded) setAlarmNotice(ALARM_UNAVAILABLE_FINISH);
-        const record = completeSessionFromAdvance(frozen, currentTime);
-        setLastResult({ status: record.status, focusSeconds: record.focusSeconds });
+        setLastResult({
+          status: 'concluida',
+          focusSeconds: frozen.snapshot.focusSeconds,
+        });
         setPhaseNotice(null);
-        dispatch({ type: 'session/finish', record, sessionId: activeSession.id });
+        dispatch({
+          type: 'session/finish',
+          records: frozen.completedRecords,
+          sessionId: activeSession.id,
+        });
         return;
       }
-      dispatch({ type: 'session/update', snapshot: frozen.snapshot });
+      if (frozen.transitions > 0) {
+        const sounded = playAlarm();
+        if (!sounded) setAlarmNotice(ALARM_UNAVAILABLE_TRANSITION);
+      }
+      dispatch({
+        type: 'session/advance',
+        snapshot: frozen.snapshot,
+        records: frozen.completedRecords,
+        completed: false,
+      });
       setPhaseNotice('Timer congelado pela pausa de emergência.');
       return;
     }
@@ -252,10 +421,13 @@ export function EstudarScreen({ onNavigate }: { onNavigate?: (sectionId: string)
     const result = finishSessionManually(activeSession, currentTime);
     dispatch({
       type: 'session/finish',
-      record: result.record,
+      records: result.records,
       sessionId: activeSession.id,
     });
-    setLastResult({ status: result.record.status, focusSeconds: result.record.focusSeconds });
+    setLastResult({
+      status: result.completed ? 'concluida' : 'interrompida',
+      focusSeconds: result.focusSeconds,
+    });
     setPhaseNotice(null);
     setAlarmNotice(null);
   };
@@ -287,132 +459,411 @@ export function EstudarScreen({ onNavigate }: { onNavigate?: (sectionId: string)
           onEmergencyToggle={handleEmergencyToggle}
           onFinish={handleFinish}
         />
-      ) : state.disciplines.length === 0 ? (
+      ) : cronograma.disciplines.length === 0 ? (
         <Card className="p-6">
           <EmptyState
             icon={<BellIcon className="size-6" />}
             title="Nenhuma disciplina para estudar"
-            description="Cadastre ao menos uma disciplina no Planejamento para preparar uma sessão de estudo com timer e alarme."
+            description="Cadastre ao menos uma disciplina no Planejamento deste cronograma para preparar uma sessão de estudo com timer e alarme."
             action={
-              onNavigate ? (
-                <Button onClick={() => onNavigate('planejamento')}>
-                  Ir para o planejamento
-                </Button>
-              ) : undefined
+              <Button onClick={() => navigate('planejamento')}>
+                Ir para o planejamento
+              </Button>
             }
           />
         </Card>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-          <Card>
-            <CardHeader title="Preparar sessão" />
-            <form onSubmit={handleStart} className="space-y-5 p-5" noValidate>
-              <div className="grid gap-4 md:grid-cols-2">
-                <SelectInput
-                  label="Disciplina"
-                  id="study-discipline"
-                  value={disciplineId}
-                  onChange={(event) => handleDisciplineChange(event.target.value)}
-                  options={disciplineOptions}
-                  error={errors.discipline}
-                />
-                {showSubtopic ? (
-                  <SelectInput
-                    label="Subtópico"
-                    id="study-subtopic"
-                    value={subtopicId}
-                    onChange={(event) => {
-                      setSubtopicId(event.target.value);
-                      setErrors((previous) => ({ ...previous, subtopic: undefined }));
-                    }}
-                    options={subtopicOptions}
-                    error={errors.subtopic}
-                  />
-                ) : null}
-              </div>
+        <>
+          <Tabs
+            tabs={MODE_TABS}
+            active={mode}
+            onChange={(id) => {
+              setMode(id as 'manual' | 'grade');
+              setFormError(null);
+              setErrors(EMPTY_ERRORS);
+            }}
+            ariaLabel="Modo de preparação da sessão"
+          />
+          <div
+            role="tabpanel"
+            id={`panel-${mode}`}
+            aria-labelledby={`tab-${mode}`}
+            className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"
+          >
+            <Card>
+              <CardHeader title="Preparar sessão" />
+              <form
+                onSubmit={mode === 'manual' ? handleStartManual : handleStartGrade}
+                className="space-y-5 p-5"
+                noValidate
+              >
+                {mode === 'manual' ? (
+                  <>
+                    <fieldset className="space-y-3">
+                      <legend className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                        Disciplinas
+                      </legend>
+                      <div className="grid gap-1 sm:grid-cols-2">
+                        {cronograma.disciplines.map((discipline) => (
+                          <CheckboxInput
+                            key={discipline.id}
+                            label={discipline.name}
+                            checked={selectedIds.includes(discipline.id)}
+                            onChange={(event) =>
+                              toggleDiscipline(discipline.id, event.target.checked)
+                            }
+                          />
+                        ))}
+                      </div>
 
-              <fieldset className="space-y-3">
-                <legend className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                  Configuração do timer
-                </legend>
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <TextInput
-                    label="Foco (minutos)"
-                    id="timer-focus"
-                    type="number"
-                    min="1"
-                    step="1"
-                    inputMode="numeric"
-                    value={focusMinutes}
-                    onChange={(event) => {
-                      setFocusMinutes(event.target.value);
-                      setErrors((previous) => ({ ...previous, focusMinutes: undefined }));
-                    }}
-                    error={errors.focusMinutes}
-                  />
-                  <TextInput
-                    label="Intervalo (minutos)"
-                    id="timer-break"
-                    type="number"
-                    min="1"
-                    step="1"
-                    inputMode="numeric"
-                    value={breakMinutes}
-                    onChange={(event) => {
-                      setBreakMinutes(event.target.value);
-                      setErrors((previous) => ({ ...previous, breakMinutes: undefined }));
-                    }}
-                    error={errors.breakMinutes}
-                  />
-                  <TextInput
-                    label="Quantidade de pausas"
-                    id="timer-pauses"
-                    type="number"
-                    min="0"
-                    step="1"
-                    inputMode="numeric"
-                    value={pauses}
-                    onChange={(event) => {
-                      setPauses(event.target.value);
-                      setErrors((previous) => ({ ...previous, pauses: undefined }));
-                    }}
-                    error={errors.pauses}
-                  />
+                      {selectedIds.length > 0 ? (
+                        <div className="space-y-2">
+                          <p className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                            Ordem dos blocos
+                          </p>
+                          <ol className="space-y-2">
+                            {selectedIds.map((id, index) => {
+                              const discipline = cronograma.disciplines.find(
+                                (item) => item.id === id,
+                              );
+                              if (!discipline) return null;
+                              return (
+                                <li
+                                  key={id}
+                                  className="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-700"
+                                >
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+                                      {index + 1}º
+                                    </span>
+                                    <span className="flex-1 text-sm font-medium text-gray-900 dark:text-gray-100">
+                                      {discipline.name}
+                                    </span>
+                                    <Button
+                                      variant="secondary"
+                                      className="px-2.5 py-1.5 text-xs"
+                                      aria-label={`Mover ${discipline.name} para cima`}
+                                      disabled={index === 0}
+                                      onClick={() => moveDiscipline(index, -1)}
+                                    >
+                                      Subir
+                                    </Button>
+                                    <Button
+                                      variant="secondary"
+                                      className="px-2.5 py-1.5 text-xs"
+                                      aria-label={`Mover ${discipline.name} para baixo`}
+                                      disabled={index === selectedIds.length - 1}
+                                      onClick={() => moveDiscipline(index, 1)}
+                                    >
+                                      Descer
+                                    </Button>
+                                  </div>
+                                  {disciplineHasSubtopics(discipline) ? (
+                                    <SelectInput
+                                      label={`Subtópico de ${discipline.name}`}
+                                      id={`study-subtopic-${discipline.id}`}
+                                      value={subtopicByDiscipline[discipline.id] ?? ''}
+                                      onChange={(event) =>
+                                        setSubtopicByDiscipline((previous) => ({
+                                          ...previous,
+                                          [discipline.id]: event.target.value,
+                                        }))
+                                      }
+                                      options={[
+                                        { value: '', label: 'Sem subtópico' },
+                                        ...discipline.subtopics.map((subtopic) => ({
+                                          value: subtopic.id,
+                                          label: subtopic.name,
+                                        })),
+                                      ]}
+                                      hint="Opcional"
+                                    />
+                                  ) : null}
+                                </li>
+                              );
+                            })}
+                          </ol>
+                        </div>
+                      ) : null}
+                    </fieldset>
+
+                    {selectedIds.length >= 2 ? (
+                      <fieldset className="space-y-2">
+                        <legend className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                          Organização dos blocos
+                        </legend>
+                        <div className="flex flex-wrap gap-4">
+                          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                            <input
+                              type="radio"
+                              name="manual-organization"
+                              value="alternar"
+                              checked={organization === 'alternar'}
+                              onChange={() => setOrganization('alternar')}
+                              className="size-4 accent-brand-500"
+                            />
+                            Alternar entre disciplinas
+                          </label>
+                          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                            <input
+                              type="radio"
+                              name="manual-organization"
+                              value="uma-por-vez"
+                              checked={organization === 'uma-por-vez'}
+                              onChange={() => setOrganization('uma-por-vez')}
+                              className="size-4 accent-brand-500"
+                            />
+                            Uma disciplina por vez
+                          </label>
+                        </div>
+                      </fieldset>
+                    ) : null}
+
+                    <fieldset className="space-y-3">
+                      <legend className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                        Configuração do timer
+                      </legend>
+                      <div className="grid gap-4 sm:grid-cols-3">
+                        <TextInput
+                          label="Foco (minutos)"
+                          id="timer-focus"
+                          type="number"
+                          min="1"
+                          step="1"
+                          inputMode="numeric"
+                          value={focusMinutes}
+                          onChange={(event) => {
+                            setFocusMinutes(event.target.value);
+                            setErrors((previous) => ({
+                              ...previous,
+                              focusMinutes: undefined,
+                            }));
+                            setFormError(null);
+                          }}
+                          error={errors.focusMinutes}
+                        />
+                        <TextInput
+                          label="Intervalo (minutos)"
+                          id="timer-break"
+                          type="number"
+                          min="1"
+                          step="1"
+                          inputMode="numeric"
+                          value={breakMinutes}
+                          onChange={(event) => {
+                            setBreakMinutes(event.target.value);
+                            setErrors((previous) => ({
+                              ...previous,
+                              breakMinutes: undefined,
+                            }));
+                            setFormError(null);
+                          }}
+                          error={errors.breakMinutes}
+                        />
+                        <TextInput
+                          label="Quantidade de pausas"
+                          id="timer-pauses"
+                          type="number"
+                          min="0"
+                          step="1"
+                          inputMode="numeric"
+                          value={pauses}
+                          onChange={(event) => {
+                            setPauses(event.target.value);
+                            setErrors((previous) => ({
+                              ...previous,
+                              pauses: undefined,
+                            }));
+                            setFormError(null);
+                          }}
+                          error={errors.pauses}
+                        />
+                      </div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        Com N pausas, a sessão executa N intervalos e N + 1 blocos de foco,
+                        começando pelo foco. O preset usado fica salvo para as disciplinas
+                        participantes.
+                      </p>
+                    </fieldset>
+
+                    {manualPlan?.ok ? (
+                      <div
+                        aria-label="Prévia dos blocos"
+                        className="rounded-xl border border-gray-200 bg-gray-50/60 p-4 text-sm dark:border-gray-800 dark:bg-white/[0.02]"
+                      >
+                        <p className="font-medium text-gray-900 dark:text-gray-100">
+                          Prévia dos blocos ({manualPlan.value.length}{' '}
+                          {manualPlan.value.length === 1 ? 'bloco de foco' : 'blocos de foco'}
+                          {manualTimerValidation.preset
+                            ? ` · ${manualTimerValidation.preset.pauses} ${
+                                manualTimerValidation.preset.pauses === 1
+                                  ? 'intervalo'
+                                  : 'intervalos'
+                              }`
+                            : ''}
+                          )
+                        </p>
+                        <ol className="mt-2 space-y-1 text-xs text-gray-600 dark:text-gray-300">
+                          {manualPlan.value.map((block, index) => (
+                            <li key={index}>
+                              Bloco {index + 1}: {block.disciplineName}
+                              {block.subtopicName ? ` — ${block.subtopicName}` : ''} ·{' '}
+                              {formatDuration(block.focusSeconds)}
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    ) : null}
+                  </>
+                ) : (
+                  <div className="space-y-4">
+                    <SelectInput
+                      label="Dia da semana"
+                      id="study-grade-day"
+                      value={gradeDay}
+                      onChange={(event) => {
+                        setGradeDay(event.target.value);
+                        setErrors((previous) => ({
+                          ...previous,
+                          gradeBreakMinutes: undefined,
+                        }));
+                        setFormError(null);
+                      }}
+                      options={DAY_OPTIONS}
+                    />
+
+                    {gradeBlocks ? (
+                      <>
+                        <div
+                          aria-label="Blocos do dia selecionado"
+                          className="rounded-xl border border-gray-200 bg-gray-50/60 p-4 text-sm dark:border-gray-800 dark:bg-white/[0.02]"
+                        >
+                          <p className="font-medium text-gray-900 dark:text-gray-100">
+                            {gradeBlocks.length}{' '}
+                            {gradeBlocks.length === 1 ? 'bloco de foco' : 'blocos de foco'} ·{' '}
+                            {gradePauses}{' '}
+                            {gradePauses === 1 ? 'pausa automática' : 'pausas automáticas'}
+                          </p>
+                          <ol className="mt-2 space-y-1.5 text-xs text-gray-600 dark:text-gray-300">
+                            {gradeBlocks.map((block, index) => (
+                              <li
+                                key={index}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-800"
+                              >
+                                <span>
+                                  Bloco {index + 1}: {block.disciplineName}
+                                  {block.subtopicName ? ` — ${block.subtopicName}` : ''}
+                                </span>
+                                <span className="font-medium tabular-nums text-gray-900 dark:text-gray-100">
+                                  {formatDuration(block.focusSeconds)}
+                                </span>
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+
+                        <TextInput
+                          label="Intervalo (minutos)"
+                          id="study-grade-break"
+                          type="number"
+                          min="1"
+                          step="1"
+                          inputMode="numeric"
+                          value={gradeBreakMinutes}
+                          onChange={(event) => {
+                            setGradeBreakMinutes(event.target.value);
+                            setErrors((previous) => ({
+                              ...previous,
+                              gradeBreakMinutes: undefined,
+                            }));
+                            setFormError(null);
+                          }}
+                          error={errors.gradeBreakMinutes}
+                        />
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                          As pausas são automáticas: uma entre cada bloco. A duração de cada
+                          foco vem dos horários da grade e os presets das disciplinas não são
+                          alterados.
+                        </p>
+                      </>
+                    ) : (
+                      <EmptyState
+                        icon={<ClockIcon className="size-6" />}
+                        title={`Sem horários em ${dayOfWeekLabel(Number(gradeDay))}`}
+                        description={
+                          gradeError ??
+                          'Cadastre horários na grade semanal do Planejamento para estudar por dia da grade.'
+                        }
+                        action={
+                          <Button
+                            variant="secondary"
+                            onClick={() => navigate('planejamento')}
+                          >
+                            Ir para o planejamento
+                          </Button>
+                        }
+                      />
+                    )}
+                  </div>
+                )}
+
+                {formError ? <Alert tone="error">{formError}</Alert> : null}
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    type="submit"
+                    disabled={mode === 'grade' && gradeBlocks === null}
+                  >
+                    <PlayIcon className="size-4" />
+                    Iniciar sessão
+                  </Button>
                 </div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Com N pausas, a sessão executa N intervalos e N + 1 blocos de foco, começando
-                  pelo foco. O preset usado fica salvo para esta disciplina.
+              </form>
+            </Card>
+
+            <Card className="h-fit">
+              <CardHeader title="Como funciona" />
+              <div className="space-y-3 p-5 text-sm text-gray-600 dark:text-gray-300">
+                {mode === 'manual' ? (
+                  <>
+                    <p>
+                      Selecione uma ou mais disciplinas do cronograma e ajuste a ordem dos
+                      blocos. Para disciplinas com subtópicos, escolha um subtópico ou deixe
+                      apenas a disciplina.
+                    </p>
+                    <p>
+                      Com N pausas são executados N intervalos e N + 1 blocos de foco. Na
+                      organização &ldquo;Alternar entre disciplinas&rdquo; os blocos seguem em
+                      rodízio; em &ldquo;Uma disciplina por vez&rdquo; ficam em grupos
+                      contíguos.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      Escolha um dia da semana para carregar as entradas da grade como blocos
+                      de foco, ordenadas pelo horário de início e com duração igual ao
+                      horário de fim menos o de início.
+                    </p>
+                    <p>
+                      A quantidade de pausas é automática: uma entre cada dois blocos. Cada
+                      bloco mantém a disciplina e o subtópico da entrada da grade.
+                    </p>
+                  </>
+                )}
+                <p>
+                  O timer alterna automaticamente entre foco e intervalo, com alarme ao final
+                  de cada bloco, e encerra ao concluir o último foco.
                 </p>
-              </fieldset>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <Button type="submit">
-                  <PlayIcon className="size-4" />
-                  Iniciar sessão
-                </Button>
+                <p>
+                  A pausa de emergência congela o timer sem contar esse período como tempo
+                  estudado. Ao encerrar manualmente, a sessão é registrada como interrompida
+                  com o foco parcial do bloco em curso.
+                </p>
               </div>
-            </form>
-          </Card>
-
-          <Card className="h-fit">
-            <CardHeader title="Como funciona" />
-            <div className="space-y-3 p-5 text-sm text-gray-600 dark:text-gray-300">
-              <p>
-                Escolha a disciplina e, quando houver, o subtópico. A sessão será vinculada a
-                eles no registro de horas líquidas.
-              </p>
-              <p>
-                O timer alterna automaticamente entre foco e intervalo, com alarme ao final de
-                cada bloco, e encerra ao concluir o último foco.
-              </p>
-              <p>
-                A pausa de emergência congela o timer sem contar esse período como tempo
-                estudado. Ao encerrar manualmente, a sessão é registrada como interrompida com
-                o foco parcial já cumprido.
-              </p>
-            </div>
-          </Card>
-        </div>
+            </Card>
+          </div>
+        </>
       )}
     </div>
   );
@@ -435,6 +886,7 @@ function ActiveSessionView({
   const activeSession = state.activeSession;
   if (!activeSession) return null;
 
+  const displayBlock = currentDisplayBlock(activeSession);
   const phase = currentPhase(activeSession);
   const phaseLabel = phase === 'intervalo' ? 'Intervalo' : 'Foco';
   const remaining = getRemainingSeconds(activeSession, now);
@@ -442,6 +894,8 @@ function ActiveSessionView({
   const block = focusBlockProgress(activeSession);
   const accumulated = calculateFocusSeconds(activeSession, now);
   const countdown = formatCountdown(remaining);
+  const phaseSeconds = currentPhaseSeconds(activeSession);
+  const pauseCount = Math.max(0, activeSession.blocks.length - 1);
 
   return (
     <div className="space-y-6">
@@ -486,19 +940,28 @@ function ActiveSessionView({
           />
           <div className="space-y-6 p-6">
             <div>
-              <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                {activeSession.disciplineName}
+              <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
+                Cronograma: {activeSession.cronogramaName}
               </p>
-              {activeSession.subtopicName ? (
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                  {activeSession.subtopicName}
-                </p>
+              {displayBlock ? (
+                <>
+                  <p className="text-sm font-semibold text-gray-900 dark:text-white">
+                    {displayBlock.disciplineName}
+                  </p>
+                  {displayBlock.subtopicName ? (
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                      {displayBlock.subtopicName}
+                    </p>
+                  ) : null}
+                </>
               ) : null}
             </div>
 
             <div className="flex flex-col items-start gap-2">
               <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                {phase === 'intervalo' ? 'Tempo restante do intervalo' : 'Tempo restante de foco'}
+                {phase === 'intervalo'
+                  ? 'Tempo restante do intervalo'
+                  : 'Tempo restante de foco'}
               </p>
               <p
                 data-testid="timer-countdown"
@@ -511,9 +974,14 @@ function ActiveSessionView({
 
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600 dark:text-gray-300">
-                <span className="font-medium">Bloco {block.current} de {block.total}</span>
+                <span className="font-medium">
+                  Bloco {block.current} de {block.total}
+                </span>
                 <span className="tabular-nums text-gray-500 dark:text-gray-400">
-                  {Math.round((progress.elapsedSeconds / Math.max(1, progress.totalSeconds)) * 100)}%
+                  {Math.round(
+                    (progress.elapsedSeconds / Math.max(1, progress.totalSeconds)) * 100,
+                  )}
+                  %
                 </span>
               </div>
               <ProgressBar
@@ -523,8 +991,7 @@ function ActiveSessionView({
                 tone={phase === 'intervalo' ? 'success' : 'brand'}
               />
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Fase atual: {phaseLabel}. O bloco tem {Math.round(activeSession.phaseSeconds / 60)}{' '}
-                {Math.round(activeSession.phaseSeconds / 60) === 1 ? 'minuto' : 'minutos'}.
+                Fase atual: {phaseLabel}. Duração desta fase: {formatDuration(phaseSeconds)}.
               </p>
             </div>
 
@@ -558,16 +1025,24 @@ function ActiveSessionView({
           <CardHeader title="Resumo da sessão" />
           <dl className="divide-y divide-gray-200 text-sm dark:divide-gray-800">
             <div className="flex items-center justify-between gap-4 px-5 py-3">
-              <dt className="text-gray-500 dark:text-gray-400">Disciplina</dt>
+              <dt className="text-gray-500 dark:text-gray-400">Cronograma</dt>
               <dd className="text-right font-medium text-gray-900 dark:text-gray-100">
-                {activeSession.disciplineName}
+                {activeSession.cronogramaName}
               </dd>
             </div>
-            {activeSession.subtopicName ? (
+            {displayBlock ? (
+              <div className="flex items-center justify-between gap-4 px-5 py-3">
+                <dt className="text-gray-500 dark:text-gray-400">Disciplina</dt>
+                <dd className="text-right font-medium text-gray-900 dark:text-gray-100">
+                  {displayBlock.disciplineName}
+                </dd>
+              </div>
+            ) : null}
+            {displayBlock?.subtopicName ? (
               <div className="flex items-center justify-between gap-4 px-5 py-3">
                 <dt className="text-gray-500 dark:text-gray-400">Subtópico</dt>
                 <dd className="text-right font-medium text-gray-900 dark:text-gray-100">
-                  {activeSession.subtopicName}
+                  {displayBlock.subtopicName}
                 </dd>
               </div>
             ) : null}
@@ -586,7 +1061,7 @@ function ActiveSessionView({
             <div className="flex items-center justify-between gap-4 px-5 py-3">
               <dt className="text-gray-500 dark:text-gray-400">Intervalos</dt>
               <dd className="text-right font-medium tabular-nums text-gray-900 dark:text-gray-100">
-                {activeSession.preset.pauses}
+                {pauseCount}
               </dd>
             </div>
           </dl>

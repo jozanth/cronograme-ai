@@ -54,19 +54,24 @@ export interface ScheduleEntry {
   subtopicId?: string;
 }
 
-/** Meta por disciplina: carga horária alvo e/ou prazo. Ao menos um deve existir. */
+/** Meta por disciplina: carga horária alvo e/ou prazo, com escopo de disciplina ou subtópicos. */
 export interface Goal {
   id: string;
   disciplineId: string;
+  /** Escopo de subtópicos; ausente ou vazio significa a disciplina inteira. */
+  subtopicIds?: string[];
   /** Carga horária alvo em minutos (inteiro > 0). */
   targetMinutes?: number;
   /** Prazo em data local `YYYY-MM-DD`. */
   deadline?: string;
 }
 
-/** Registro histórico de uma sessão finalizada (concluída ou interrompida). */
+/** Registro histórico de um bloco de foco finalizado (concluído ou interrompido). */
 export interface SessionRecord {
   id: string;
+  cronogramaId: string;
+  /** Snapshot do nome do cronograma no momento do registro. */
+  cronogramaName: string;
   disciplineId: string;
   /** Snapshot do nome no momento do registro (histórico não muda ao renomear/remover). */
   disciplineName: string;
@@ -79,50 +84,71 @@ export interface SessionRecord {
   /** Tempo de foco líquido, em segundos. */
   focusSeconds: number;
   status: SessionStatus;
+  /** Identificador da sessão que originou o bloco. */
+  sessionId?: string;
+  /** Índice do bloco de foco dentro da sessão (base 0). */
+  blockIndex?: number;
 }
 
-/**
- * Snapshot da sessão ativa, persistido para recuperação após recarregar.
- * Uma snapshot ainda presente no carregamento vira sessão interrompida.
- */
-export interface SessionSnapshot {
-  id: string;
+/** Bloco de foco planejado dentro do snapshot de uma sessão ativa. */
+export interface SessionBlockPlan {
   disciplineId: string;
   disciplineName: string;
   subtopicId?: string;
   subtopicName?: string;
+  focusSeconds: number;
+}
+
+/** Snapshot da sessão ativa, persistido para recuperação após recarregar. */
+export interface SessionSnapshot {
+  id: string;
+  cronogramaId: string;
+  cronogramaName: string;
   localDate: string;
   startedAt: number;
-  /** Preset confirmado no início da sessão (define a duração de cada fase). */
+  /** Preset confirmado no início da sessão (referência para exibição). */
   preset: TimerPreset;
-  /** Sequência de fases da sessão (N intervalos e N + 1 focos, começando pelo foco). */
-  phases: SessionPhaseKind[];
-  /** Índice da fase em curso em `phases`. */
-  phaseIndex: number;
-  /** Duração em segundos da fase em curso. */
-  phaseSeconds: number;
+  /** Blocos de foco na ordem de execução. */
+  blocks: SessionBlockPlan[];
+  /** Duração em segundos de cada intervalo entre blocos. */
+  breakSeconds: number;
+  /** Fase em curso. */
+  phase: SessionPhaseKind;
+  /** Índice do bloco atual (em foco) ou do bloco recém-concluído (em intervalo). */
+  blockIndex: number;
   /** Instante (epoch ms) de início da fase em curso. */
   phaseStartedAt: number;
-  /** Foco líquido acumulado nas fases já concluídas, em segundos. */
+  /** Foco líquido já acumulado dos blocos concluídos, em segundos. */
   focusSeconds: number;
   /** Instante (epoch ms) do congelamento pela pausa de emergência; null quando rodando. */
   frozenAt: number | null;
-  /** Último instante (epoch ms) em que a snapshot foi salva. */
+  /** Último instante (epoch ms) em que o snapshot foi salvo. */
   heartbeatAt: number;
+  /** Verdadeiro quando o último bloco de foco já terminou. */
+  finished: boolean;
 }
 
-/** Estado completo persistido no navegador. */
+/** Cronograma independente com todo o planejamento e histórico dele. */
+export interface Cronograma {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  disciplines: Discipline[];
+  scheduleEntries: ScheduleEntry[];
+  goals: Goal[];
+  sessions: SessionRecord[];
+}
+
+/** Estado completo persistido no banco local do navegador. */
 export interface AppState {
   schemaVersion: number;
-  disciplines: Discipline[];
-  schedule: ScheduleEntry[];
-  goals: Goal[];
-  records: SessionRecord[];
+  cronogramas: Cronograma[];
   activeSession: SessionSnapshot | null;
 }
 
 /** Versão atual do esquema de persistência local. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Preset exibido para disciplinas que nunca tiveram timer configurado. */
 export const DEFAULT_TIMER_PRESET: TimerPreset = {
@@ -131,14 +157,11 @@ export const DEFAULT_TIMER_PRESET: TimerPreset = {
   pauses: 1,
 };
 
-/** Estado inicial: app vazio, sem dados e sem sessão ativa. */
+/** Estado inicial: app vazio, sem cronogramas e sem sessão ativa. */
 export function createInitialState(): AppState {
   return {
     schemaVersion: SCHEMA_VERSION,
-    disciplines: [],
-    schedule: [],
-    goals: [],
-    records: [],
+    cronogramas: [],
     activeSession: null,
   };
 }

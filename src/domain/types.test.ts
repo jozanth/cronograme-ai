@@ -6,14 +6,12 @@ import {
 } from './types';
 
 describe('estado inicial do domínio', () => {
-  it('inicia vazio, sem sessão ativa e com a versão atual do esquema', () => {
+  it('inicia sem cronogramas, sem sessão ativa e com a versão 2 do esquema', () => {
     const state = createInitialState();
 
+    expect(SCHEMA_VERSION).toBe(2);
     expect(state.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(state.disciplines).toEqual([]);
-    expect(state.schedule).toEqual([]);
-    expect(state.goals).toEqual([]);
-    expect(state.records).toEqual([]);
+    expect(state.cronogramas).toEqual([]);
     expect(state.activeSession).toBeNull();
   });
 

@@ -26,24 +26,49 @@ function statusTone(status: SessionStatus): 'success' | 'warning' {
   return status === 'concluida' ? 'success' : 'warning';
 }
 
+function blockLabel(record: SessionRecord): string | null {
+  return typeof record.blockIndex === 'number'
+    ? `Bloco ${record.blockIndex + 1}`
+    : null;
+}
+
 export function RegistrosScreen() {
-  const { state } = useAppStore();
+  const { selectedCronograma } = useAppStore();
   const [selectedDate, setSelectedDate] = useState(() => localDate());
 
+  if (!selectedCronograma) {
+    return (
+      <Card className="p-6">
+        <EmptyState
+          icon={<DocumentListIcon className="size-6" />}
+          title="Nenhum cronograma selecionado"
+          description="Selecione ou crie um cronograma no Painel para consultar os registros de estudo."
+        />
+      </Card>
+    );
+  }
+
+  const cronograma = selectedCronograma;
   const today = localDate();
-  const daySeconds = dayTotalSeconds(state.records, selectedDate);
-  const dayRecords = state.records.filter((record) => record.localDate === selectedDate);
-  const totalAccumulated = state.records.reduce(
+  const daySeconds = dayTotalSeconds(cronograma.sessions, selectedDate);
+  const dayRecords = cronograma.sessions.filter(
+    (record) => record.localDate === selectedDate,
+  );
+  const totalAccumulated = cronograma.sessions.reduce(
     (sum, record) => sum + Math.max(0, record.focusSeconds),
     0,
   );
-  const disciplineTotals = computeDisciplineTotals(state);
-  const history = sortRecordsNewestFirst(state.records);
+  const disciplineTotals = computeDisciplineTotals(cronograma);
+  const hasRemovedDisciplines = disciplineTotals.some((item) => item.removed);
+  const history = sortRecordsNewestFirst(cronograma.sessions);
 
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader title="Resumo de horas líquidas" />
+        <CardHeader
+          title="Resumo de horas líquidas"
+          actions={<Badge tone="info">{cronograma.name}</Badge>}
+        />
         <div className="space-y-5 p-5">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,240px)_minmax(0,1fr)_minmax(0,1fr)] xl:items-end">
             <TextInput
@@ -77,7 +102,7 @@ export function RegistrosScreen() {
                 {formatDuration(totalAccumulated)}
               </p>
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                Todas as sessões registradas
+                Todas as sessões deste cronograma
               </p>
             </div>
           </div>
@@ -97,7 +122,7 @@ export function RegistrosScreen() {
             ) : (
               <p className="text-sm text-gray-500 dark:text-gray-400">
                 {dayRecords.length}{' '}
-                {dayRecords.length === 1 ? 'sessão registrada' : 'sessões registradas'} neste dia.
+                {dayRecords.length === 1 ? 'registro' : 'registros'} neste dia.
               </p>
             )}
           </div>
@@ -109,8 +134,8 @@ export function RegistrosScreen() {
         <div className="p-5">
           {disciplineTotals.length === 0 ? (
             <p className="text-sm text-gray-500 dark:text-gray-400">
-              Cadastre disciplinas no Planejamento para acompanhar as horas líquidas acumuladas
-              de cada uma.
+              Cadastre disciplinas no Planejamento deste cronograma para acompanhar as horas
+              líquidas acumuladas de cada uma.
             </p>
           ) : (
             <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -138,15 +163,22 @@ export function RegistrosScreen() {
               ))}
             </ul>
           )}
+          {hasRemovedDisciplines ? (
+            <Alert tone="info" className="mt-4">
+              <BookOpenIcon className="mr-1.5 inline size-4" />
+              Os registros históricos são preservados mesmo quando a disciplina é removida do
+              planejamento.
+            </Alert>
+          ) : null}
         </div>
       </Card>
 
       <Card>
         <CardHeader
-          title="Histórico de sessões"
+          title="Histórico de blocos"
           actions={
             <Badge tone="neutral">
-              {history.length} {history.length === 1 ? 'sessão' : 'sessões'}
+              {history.length} {history.length === 1 ? 'registro' : 'registros'}
             </Badge>
           }
         />
@@ -154,15 +186,16 @@ export function RegistrosScreen() {
           {history.length === 0 ? (
             <EmptyState
               icon={<DocumentListIcon className="size-6" />}
-              title="Nenhuma sessão registrada"
-              description="Finalize uma sessão na tela Estudar para ver aqui o histórico e as horas líquidas por disciplina e por dia."
+              title="Nenhum bloco registrado"
+              description="Finalize uma sessão na tela Estudar para ver aqui o histórico de blocos e as horas líquidas por disciplina e por dia."
             />
           ) : (
             <>
               <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[680px] text-left text-sm">
+                <table className="w-full min-w-[760px] text-left text-sm">
                   <caption className="sr-only">
-                    Sessões de estudo registradas, da mais recente para a mais antiga
+                    Blocos de foco registrados neste cronograma, do mais recente para o mais
+                    antigo
                   </caption>
                   <thead>
                     <tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800 dark:text-gray-400">
@@ -171,6 +204,9 @@ export function RegistrosScreen() {
                       </th>
                       <th scope="col" className="py-2 pr-4 font-medium">
                         Subtópico
+                      </th>
+                      <th scope="col" className="py-2 pr-4 font-medium">
+                        Bloco
                       </th>
                       <th scope="col" className="py-2 pr-4 font-medium">
                         Data e hora
@@ -184,30 +220,36 @@ export function RegistrosScreen() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                    {history.map((record) => (
-                      <tr key={record.id}>
-                        <td className="py-3 pr-4 font-medium text-gray-900 dark:text-gray-100">
-                          {record.disciplineName}
-                        </td>
-                        <td className="py-3 pr-4 text-gray-500 dark:text-gray-400">
-                          {record.subtopicName ?? '—'}
-                        </td>
-                        <td className="py-3 pr-4 tabular-nums text-gray-600 dark:text-gray-300">
-                          <span className="block">{formatLocalDate(record.localDate)}</span>
-                          <span className="block text-xs text-gray-500 dark:text-gray-400">
-                            {formatTime(record.startedAt)}–{formatTime(record.endedAt)}
-                          </span>
-                        </td>
-                        <td className="py-3 pr-4 font-medium tabular-nums text-gray-900 dark:text-gray-100">
-                          {formatDuration(record.focusSeconds)}
-                        </td>
-                        <td className="py-3">
-                          <Badge tone={statusTone(record.status)}>
-                            {statusLabel(record.status)}
-                          </Badge>
-                        </td>
-                      </tr>
-                    ))}
+                    {history.map((record) => {
+                      const block = blockLabel(record);
+                      return (
+                        <tr key={record.id}>
+                          <td className="py-3 pr-4 font-medium text-gray-900 dark:text-gray-100">
+                            {record.disciplineName}
+                          </td>
+                          <td className="py-3 pr-4 text-gray-500 dark:text-gray-400">
+                            {record.subtopicName ?? '—'}
+                          </td>
+                          <td className="py-3 pr-4 text-xs text-gray-500 dark:text-gray-400">
+                            {block ?? '—'}
+                          </td>
+                          <td className="py-3 pr-4 tabular-nums text-gray-600 dark:text-gray-300">
+                            <span className="block">{formatLocalDate(record.localDate)}</span>
+                            <span className="block text-xs text-gray-500 dark:text-gray-400">
+                              {formatTime(record.startedAt)}–{formatTime(record.endedAt)}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-4 font-medium tabular-nums text-gray-900 dark:text-gray-100">
+                            {formatDuration(record.focusSeconds)}
+                          </td>
+                          <td className="py-3">
+                            <Badge tone={statusTone(record.status)}>
+                              {statusLabel(record.status)}
+                            </Badge>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -221,26 +263,24 @@ export function RegistrosScreen() {
           )}
         </div>
       </Card>
-
-      {disciplineTotals.length === 0 && history.length > 0 ? (
-        <Alert tone="info">
-          <BookOpenIcon className="mr-1.5 inline size-4" />
-          Os registros históricos são preservados mesmo quando a disciplina é removida do
-          planejamento.
-        </Alert>
-      ) : null}
     </div>
   );
 }
 
 function HistoryCard({ record }: { record: SessionRecord }) {
+  const block = blockLabel(record);
   return (
     <li className="rounded-xl border border-gray-200 bg-gray-50/60 p-4 dark:border-gray-800 dark:bg-white/[0.02]">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-medium text-gray-900 dark:text-gray-100">{record.disciplineName}</p>
+          <p className="font-medium text-gray-900 dark:text-gray-100">
+            {record.disciplineName}
+          </p>
           {record.subtopicName ? (
             <p className="text-sm text-gray-500 dark:text-gray-400">{record.subtopicName}</p>
+          ) : null}
+          {block ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400">{block}</p>
           ) : null}
         </div>
         <Badge tone={statusTone(record.status)}>{statusLabel(record.status)}</Badge>

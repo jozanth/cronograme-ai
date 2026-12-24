@@ -15,6 +15,8 @@ interface AppShellProps {
   sections: ShellSection[];
   current: string;
   onNavigate: (sectionId: string) => void;
+  /** Nome do cronograma selecionado exibido no cabeçalho quando em contexto. */
+  contextLabel?: string;
   /** Controles extras do cabeçalho (ex.: alternância de tema). */
   headerActions?: ReactNode;
   /** Indica se a gaveta do celular está aberta. */
@@ -28,6 +30,7 @@ export function AppShell({
   sections,
   current,
   onNavigate,
+  contextLabel,
   headerActions,
   drawerOpen,
   onDrawerOpenChange,
@@ -144,8 +147,13 @@ export function AppShell({
           >
             <BarsIcon className="size-6" />
           </button>
-          <p className="text-base font-semibold text-gray-900 dark:text-white">
+          <p className="truncate text-base font-semibold text-gray-900 dark:text-white">
             {currentSection.title}
+            {contextLabel ? (
+              <span className="ml-2 text-sm font-normal text-gray-500 dark:text-gray-400">
+                · {contextLabel}
+              </span>
+            ) : null}
           </p>
           <div className="ml-auto flex items-center gap-2">{headerActions}</div>
         </header>

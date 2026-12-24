@@ -1,11 +1,11 @@
 import { createId, localDate } from './time';
 import type {
-  Discipline,
+  Cronograma,
+  SessionBlockPlan,
   SessionPhaseKind,
   SessionRecord,
   SessionSnapshot,
   SessionStatus,
-  Subtopic,
   TimerPreset,
 } from './types';
 
@@ -20,57 +20,205 @@ export function phaseSequence(pauses: number): SessionPhaseKind[] {
   return phases;
 }
 
-/** Duração em segundos de uma fase conforme o preset confirmado. */
-export function phaseDurationSeconds(phase: SessionPhaseKind, preset: TimerPreset): number {
-  return (phase === 'foco' ? preset.focusMinutes : preset.breakMinutes) * 60;
-}
-
-/** Fase em curso, ou null quando a sequência já terminou. */
+/** Fase em curso, ou null quando a sessão já terminou. */
 export function currentPhase(snapshot: SessionSnapshot): SessionPhaseKind | null {
-  return snapshot.phases[snapshot.phaseIndex] ?? null;
+  if (snapshot.finished) return null;
+  return snapshot.phase;
 }
 
-/** Progresso dos blocos de foco: bloco atual (1..total) e total de blocos. */
-export function focusBlockProgress(snapshot: SessionSnapshot): { current: number; total: number } {
-  const total = snapshot.phases.filter((phase) => phase === 'foco').length;
-  const upToCurrent = snapshot.phases
-    .slice(0, Math.min(snapshot.phaseIndex + 1, snapshot.phases.length))
-    .filter((phase) => phase === 'foco').length;
-  return { current: Math.max(1, Math.min(total, upToCurrent)), total };
+/** Bloco exibido no momento: o atual em foco ou o próximo durante o intervalo. */
+export function currentDisplayBlock(snapshot: SessionSnapshot): SessionBlockPlan | null {
+  if (snapshot.finished) return null;
+  if (snapshot.phase === 'foco') {
+    return snapshot.blocks[snapshot.blockIndex] ?? null;
+  }
+  return (
+    snapshot.blocks[snapshot.blockIndex + 1] ??
+    snapshot.blocks[snapshot.blockIndex] ??
+    null
+  );
+}
+
+/** Índice do bloco exibido (em foco ou o próximo durante o intervalo). */
+export function displayBlockIndex(snapshot: SessionSnapshot): number {
+  if (snapshot.phase === 'intervalo') {
+    return Math.min(snapshot.blockIndex + 1, Math.max(0, snapshot.blocks.length - 1));
+  }
+  return snapshot.blockIndex;
+}
+
+/** Progresso dos blocos de foco: bloco atual/próximo (1..total) e total de blocos. */
+export function focusBlockProgress(snapshot: SessionSnapshot): {
+  current: number;
+  total: number;
+} {
+  const total = snapshot.blocks.length;
+  if (total === 0) return { current: 0, total: 0 };
+  const rawCurrent = snapshot.phase === 'intervalo' ? snapshot.blockIndex + 2 : snapshot.blockIndex + 1;
+  return { current: Math.max(1, Math.min(total, rawCurrent)), total };
+}
+
+/** Duração em segundos da fase em curso. */
+export function currentPhaseSeconds(snapshot: SessionSnapshot): number {
+  if (snapshot.finished) return 0;
+  if (snapshot.phase === 'foco') {
+    return snapshot.blocks[snapshot.blockIndex]?.focusSeconds ?? 0;
+  }
+  return snapshot.breakSeconds;
 }
 
 export interface StartSessionInput {
-  discipline: Discipline;
-  subtopic?: Subtopic | null;
+  cronograma: Pick<Cronograma, 'id' | 'name'>;
+  blocks: SessionBlockPlan[];
   preset: TimerPreset;
+  /** Duração em segundos dos intervalos entre blocos. */
+  breakSeconds: number;
   now: number;
   id?: string;
   localDateValue?: string;
 }
 
-/** Cria o snapshot inicial de uma sessão ativa. */
+/** Cria o snapshot inicial de uma sessão ativa com seus blocos de foco. */
 export function createSessionSnapshot(input: StartSessionInput): SessionSnapshot {
-  const { discipline, subtopic, preset, now } = input;
-  const snapshot: SessionSnapshot = {
+  const { cronograma, blocks, preset, breakSeconds, now } = input;
+  return {
     id: input.id ?? createId('session'),
-    disciplineId: discipline.id,
-    disciplineName: discipline.name,
+    cronogramaId: cronograma.id,
+    cronogramaName: cronograma.name,
     localDate: input.localDateValue ?? localDate(now),
     startedAt: now,
     preset: { ...preset },
-    phases: phaseSequence(preset.pauses),
-    phaseIndex: 0,
-    phaseSeconds: preset.focusMinutes * 60,
+    blocks: blocks.map((block) => ({ ...block })),
+    breakSeconds,
+    phase: 'foco',
+    blockIndex: 0,
     phaseStartedAt: now,
     focusSeconds: 0,
     frozenAt: null,
     heartbeatAt: now,
+    finished: false,
   };
-  if (subtopic) {
-    snapshot.subtopicId = subtopic.id;
-    snapshot.subtopicName = subtopic.name;
+}
+
+interface CoreAdvanceResult {
+  snapshot: SessionSnapshot;
+  transitions: number;
+  completed: boolean;
+  completedAt: number | null;
+  completedBlocks: Array<{
+    blockIndex: number;
+    startedAt: number;
+    endedAt: number;
+    focusSeconds: number;
+  }>;
+}
+
+/** Motor baseado em timestamps, sem gerar registros (núcleo puro). */
+function advanceCore(snapshot: SessionSnapshot, now: number): CoreAdvanceResult {
+  const next: SessionSnapshot = {
+    ...snapshot,
+    preset: { ...snapshot.preset },
+    blocks: snapshot.blocks.map((block) => ({ ...block })),
+  };
+
+  if (next.finished) {
+    next.heartbeatAt = now;
+    return {
+      snapshot: next,
+      transitions: 0,
+      completed: true,
+      completedAt: next.phaseStartedAt,
+      completedBlocks: [],
+    };
   }
-  return snapshot;
+
+  if (next.frozenAt !== null) {
+    next.heartbeatAt = now;
+    return {
+      snapshot: next,
+      transitions: 0,
+      completed: false,
+      completedAt: null,
+      completedBlocks: [],
+    };
+  }
+
+  let transitions = 0;
+  let completed = false;
+  let completedAt: number | null = null;
+  const completedBlocks: CoreAdvanceResult['completedBlocks'] = [];
+
+  while (!next.finished && next.blocks.length > 0) {
+    const block = next.blocks[next.blockIndex];
+    if (!block) break;
+    const durationSeconds =
+      next.phase === 'foco' ? block.focusSeconds : next.breakSeconds;
+    const durationMs = durationSeconds * 1000;
+    const elapsedMs = now - next.phaseStartedAt;
+    if (elapsedMs < durationMs) break;
+
+    const phaseEnd = next.phaseStartedAt + durationMs;
+    transitions += 1;
+
+    if (next.phase === 'foco') {
+      completedBlocks.push({
+        blockIndex: next.blockIndex,
+        startedAt: next.phaseStartedAt,
+        endedAt: phaseEnd,
+        focusSeconds: block.focusSeconds,
+      });
+      next.focusSeconds += block.focusSeconds;
+
+      if (next.blockIndex >= next.blocks.length - 1) {
+        next.finished = true;
+        next.phase = 'foco';
+        next.phaseStartedAt = phaseEnd;
+        completed = true;
+        completedAt = phaseEnd;
+        break;
+      }
+      next.phase = 'intervalo';
+      next.phaseStartedAt = phaseEnd;
+    } else {
+      next.phase = 'foco';
+      next.blockIndex += 1;
+      next.phaseStartedAt = phaseEnd;
+    }
+  }
+
+  next.heartbeatAt = now;
+  return { snapshot: next, transitions, completed, completedAt, completedBlocks };
+}
+
+/** Cria o registro de um bloco de foco a partir do snapshot da sessão. */
+export function createBlockRecord(
+  snapshot: SessionSnapshot,
+  blockIndex: number,
+  status: SessionStatus,
+  startedAt: number,
+  endedAt: number,
+  focusSeconds: number,
+): SessionRecord {
+  const block = snapshot.blocks[blockIndex];
+  const record: SessionRecord = {
+    id: `record_${snapshot.id}_${blockIndex}`,
+    cronogramaId: snapshot.cronogramaId,
+    cronogramaName: snapshot.cronogramaName,
+    disciplineId: block.disciplineId,
+    disciplineName: block.disciplineName,
+    localDate: snapshot.localDate,
+    startedAt,
+    endedAt,
+    focusSeconds: Math.max(0, Math.floor(focusSeconds)),
+    status,
+    sessionId: snapshot.id,
+    blockIndex,
+  };
+  if (block.subtopicId && block.subtopicName) {
+    record.subtopicId = block.subtopicId;
+    record.subtopicName = block.subtopicName;
+  }
+  return record;
 }
 
 export interface TimerAdvanceResult {
@@ -81,64 +229,43 @@ export interface TimerAdvanceResult {
   completed: boolean;
   /** Instante exato do término automático, quando concluído. */
   completedAt: number | null;
+  /** Registros `concluida` dos blocos de foco concluídos neste avanço. */
+  completedRecords: SessionRecord[];
 }
 
 /**
  * Motor baseado em timestamps: avança automaticamente por quantas fases forem
- * necessárias até `now`, contabilizando apenas focos completos. Se o timer
- * estiver congelado, não avança.
+ * necessárias até `now`, contabilizando apenas focos completos e produzindo um
+ * registro `concluida` por bloco concluído. Se congelado, não avança.
  */
 export function advanceSession(snapshot: SessionSnapshot, now: number): TimerAdvanceResult {
-  const next: SessionSnapshot = {
-    ...snapshot,
-    preset: { ...snapshot.preset },
-    phases: [...snapshot.phases],
+  const advanced = advanceCore(snapshot, now);
+  const completedRecords = advanced.completedBlocks.map((block) =>
+    createBlockRecord(
+      advanced.snapshot,
+      block.blockIndex,
+      'concluida',
+      block.startedAt,
+      block.endedAt,
+      block.focusSeconds,
+    ),
+  );
+  return {
+    snapshot: advanced.snapshot,
+    transitions: advanced.transitions,
+    completed: advanced.completed,
+    completedAt: advanced.completedAt,
+    completedRecords,
   };
-
-  if (next.frozenAt !== null) {
-    next.heartbeatAt = now;
-    return { snapshot: next, transitions: 0, completed: false, completedAt: null };
-  }
-
-  let transitions = 0;
-  let completed = false;
-  let completedAt: number | null = null;
-
-  while (next.phaseIndex < next.phases.length) {
-    const durationMs = next.phaseSeconds * 1000;
-    const elapsedMs = now - next.phaseStartedAt;
-    if (elapsedMs < durationMs) break;
-
-    const phaseEnd = next.phaseStartedAt + durationMs;
-    const phase = next.phases[next.phaseIndex];
-    if (phase === 'foco') {
-      next.focusSeconds += next.phaseSeconds;
-    }
-    transitions += 1;
-    next.phaseIndex += 1;
-
-    if (next.phaseIndex >= next.phases.length) {
-      completed = true;
-      completedAt = phaseEnd;
-      next.phaseStartedAt = phaseEnd;
-      next.phaseSeconds = 0;
-      break;
-    }
-
-    next.phaseStartedAt = phaseEnd;
-    next.phaseSeconds = phaseDurationSeconds(next.phases[next.phaseIndex], next.preset);
-  }
-
-  next.heartbeatAt = now;
-  return { snapshot: next, transitions, completed, completedAt };
 }
 
-/** Segundos restantes arredondados para cima no bloco atual. */
+/** Segundos restantes arredondados para cima da fase atual. */
 export function getRemainingSeconds(snapshot: SessionSnapshot, now: number): number {
-  if (snapshot.phaseIndex >= snapshot.phases.length) return 0;
+  if (snapshot.finished) return 0;
+  const durationSeconds = currentPhaseSeconds(snapshot);
   const effectiveNow = snapshot.frozenAt ?? now;
   const elapsedMs = Math.max(0, effectiveNow - snapshot.phaseStartedAt);
-  const remainingMs = Math.max(0, snapshot.phaseSeconds * 1000 - elapsedMs);
+  const remainingMs = Math.max(0, durationSeconds * 1000 - elapsedMs);
   return Math.ceil(remainingMs / 1000);
 }
 
@@ -148,35 +275,41 @@ export interface PhaseProgress {
   remainingSeconds: number;
 }
 
-/** Progresso do bloco atual para a barra de progresso. */
+/** Progresso da fase atual para a barra de progresso. */
 export function getPhaseProgress(snapshot: SessionSnapshot, now: number): PhaseProgress {
-  if (snapshot.phaseIndex >= snapshot.phases.length) {
+  if (snapshot.finished) {
     return { elapsedSeconds: 0, totalSeconds: 0, remainingSeconds: 0 };
   }
+  const totalSeconds = currentPhaseSeconds(snapshot);
   const effectiveNow = snapshot.frozenAt ?? now;
-  const elapsedMs = Math.max(0, Math.min(snapshot.phaseSeconds * 1000, effectiveNow - snapshot.phaseStartedAt));
+  const elapsedMs = Math.max(
+    0,
+    Math.min(totalSeconds * 1000, effectiveNow - snapshot.phaseStartedAt),
+  );
   return {
     elapsedSeconds: Math.floor(elapsedMs / 1000),
-    totalSeconds: snapshot.phaseSeconds,
+    totalSeconds,
     remainingSeconds: getRemainingSeconds(snapshot, now),
   };
 }
 
 /**
- * Segundos de foco líquido acumulados até `at`: apenas blocos de foco e o
+ * Segundos de foco líquido acumulados até `at`: blocos concluídos mais o
  * trecho já decorrido do foco atual; intervalos e tempo congelado não contam.
  */
 export function calculateFocusSeconds(snapshot: SessionSnapshot, at: number): number {
   const effectiveAt =
     snapshot.frozenAt !== null ? Math.min(at, snapshot.frozenAt) : at;
-  const advanced = advanceSession(snapshot, effectiveAt);
-  if (advanced.completed || advanced.snapshot.phaseIndex >= advanced.snapshot.phases.length) {
+  const advanced = advanceCore(snapshot, effectiveAt);
+  if (advanced.snapshot.finished) {
     return advanced.snapshot.focusSeconds;
   }
-  const phase = currentPhase(advanced.snapshot);
-  if (phase !== 'foco') return advanced.snapshot.focusSeconds;
+  if (advanced.snapshot.phase !== 'foco') {
+    return advanced.snapshot.focusSeconds;
+  }
+  const blockSeconds = currentPhaseSeconds(advanced.snapshot);
   const elapsedMs = Math.max(0, effectiveAt - advanced.snapshot.phaseStartedAt);
-  const cappedMs = Math.min(elapsedMs, advanced.snapshot.phaseSeconds * 1000);
+  const cappedMs = Math.min(elapsedMs, blockSeconds * 1000);
   return advanced.snapshot.focusSeconds + Math.floor(cappedMs / 1000);
 }
 
@@ -185,12 +318,19 @@ export interface FreezeResult {
   transitions: number;
   completed: boolean;
   completedAt: number | null;
+  completedRecords: SessionRecord[];
 }
 
 /** Congela o timer no instante atual (pausa de emergência). */
 export function freezeSession(snapshot: SessionSnapshot, now: number): FreezeResult {
   if (snapshot.frozenAt !== null) {
-    return { snapshot, transitions: 0, completed: false, completedAt: null };
+    return {
+      snapshot,
+      transitions: 0,
+      completed: false,
+      completedAt: null,
+      completedRecords: [],
+    };
   }
   const advanced = advanceSession(snapshot, now);
   if (advanced.completed) return advanced;
@@ -212,81 +352,112 @@ export function resumeSession(snapshot: SessionSnapshot, now: number): SessionSn
   };
 }
 
-/** Cria o registro histórico de uma sessão finalizada. */
-export function createRecordFromSnapshot(
+function partialFocusSeconds(snapshot: SessionSnapshot, effectiveNow: number): number {
+  const blockSeconds = currentPhaseSeconds(snapshot);
+  const elapsedMs = Math.max(0, effectiveNow - snapshot.phaseStartedAt);
+  const cappedMs = Math.min(elapsedMs, blockSeconds * 1000);
+  return Math.floor(cappedMs / 1000);
+}
+
+function buildInterruptionRecords(
   snapshot: SessionSnapshot,
-  status: SessionStatus,
+  effectiveNow: number,
   endedAt: number,
-  focusAt: number,
-  id: string = createId('record'),
-): SessionRecord {
-  const record: SessionRecord = {
-    id,
-    disciplineId: snapshot.disciplineId,
-    disciplineName: snapshot.disciplineName,
-    localDate: snapshot.localDate,
-    startedAt: snapshot.startedAt,
-    endedAt,
-    focusSeconds: calculateFocusSeconds(snapshot, focusAt),
-    status,
+): { records: SessionRecord[]; partialSeconds: number } {
+  if (snapshot.finished) return { records: [], partialSeconds: 0 };
+  if (snapshot.phase !== 'foco') return { records: [], partialSeconds: 0 };
+  const partial = partialFocusSeconds(snapshot, effectiveNow);
+  return {
+    records: [
+      createBlockRecord(
+        snapshot,
+        snapshot.blockIndex,
+        'interrompida',
+        snapshot.phaseStartedAt,
+        endedAt,
+        partial,
+      ),
+    ],
+    partialSeconds: partial,
   };
-  if (snapshot.subtopicId && snapshot.subtopicName) {
-    record.subtopicId = snapshot.subtopicId;
-    record.subtopicName = snapshot.subtopicName;
-  }
-  return record;
 }
 
 export interface FinishSessionResult {
-  record: SessionRecord;
+  /** Snapshot avançado até o encerramento (para exibição/testes). */
+  snapshot: SessionSnapshot;
+  /** Registros gerados na finalização (blocos concluídos no avanço + bloco interrompido). */
+  records: SessionRecord[];
   transitions: number;
   completed: boolean;
+  completedAt: number | null;
+  /** Foco líquido total da sessão até o encerramento. */
+  focusSeconds: number;
 }
 
 /**
- * Encerramento manual: gera registro interrompido com o foco parcial já
- * decorrido. Se o último bloco terminou no mesmo instante, conclui.
+ * Encerramento manual: conclui se o último bloco já terminou; caso contrário
+ * gera um registro `interrompida` para o bloco de foco em curso (inclusive zero
+ * segundos) e nenhum registro quando a interrupção ocorre em um intervalo.
  */
 export function finishSessionManually(
   snapshot: SessionSnapshot,
   now: number,
-  id?: string,
 ): FinishSessionResult {
   const isFrozen = snapshot.frozenAt !== null;
   const effectiveNow = isFrozen ? (snapshot.frozenAt as number) : now;
   const advanced = advanceSession(snapshot, effectiveNow);
-  if (advanced.completed && advanced.completedAt !== null && !isFrozen) {
+  if (advanced.completed) {
     return {
-      record: createRecordFromSnapshot(advanced.snapshot, 'concluida', advanced.completedAt, advanced.completedAt, id),
+      snapshot: advanced.snapshot,
+      records: [...advanced.completedRecords],
       transitions: advanced.transitions,
       completed: true,
+      completedAt: advanced.completedAt,
+      focusSeconds: advanced.snapshot.focusSeconds,
     };
   }
+  const interruption = buildInterruptionRecords(advanced.snapshot, effectiveNow, now);
   return {
-    record: createRecordFromSnapshot(advanced.snapshot, 'interrompida', now, effectiveNow, id),
+    snapshot: { ...advanced.snapshot, heartbeatAt: now },
+    records: [...advanced.completedRecords, ...interruption.records],
     transitions: advanced.transitions,
     completed: false,
+    completedAt: null,
+    focusSeconds: advanced.snapshot.focusSeconds + interruption.partialSeconds,
   };
 }
 
-/** Cria o registro concluído a partir de um avanço automático que terminou. */
-export function completeSessionFromAdvance(
-  advanced: TimerAdvanceResult,
-  now: number,
-  id?: string,
-): SessionRecord {
-  const completedAt = advanced.completedAt ?? now;
-  return createRecordFromSnapshot(advanced.snapshot, 'concluida', completedAt, completedAt, id);
+export interface RecoverSessionResult {
+  snapshot: SessionSnapshot;
+  records: SessionRecord[];
+  completed: boolean;
+  focusSeconds: number;
 }
 
 /**
- * Recuperação após recarregar: um snapshot ativo vira sessão interrompida,
- * usando o foco acumulado até o último heartbeat salvo.
+ * Recuperação após recarregar: o snapshot ativo vira sessão interrompida usando
+ * o último heartbeat salvo. Blocos concluídos geram/preservam registros
+ * `concluida`; o bloco de foco em curso gera `interrompida` com foco parcial.
  */
-export function recoverInterruptedSession(
-  snapshot: SessionSnapshot,
-  id?: string,
-): SessionRecord {
-  const at = Math.max(snapshot.startedAt, snapshot.heartbeatAt);
-  return createRecordFromSnapshot(snapshot, 'interrompida', at, at, id);
+export function recoverInterruptedSession(snapshot: SessionSnapshot): RecoverSessionResult {
+  const effectiveNow =
+    snapshot.frozenAt !== null
+      ? snapshot.frozenAt
+      : Math.max(snapshot.startedAt, snapshot.heartbeatAt);
+  const advanced = advanceSession(snapshot, effectiveNow);
+  if (advanced.completed) {
+    return {
+      snapshot: advanced.snapshot,
+      records: [...advanced.completedRecords],
+      completed: true,
+      focusSeconds: advanced.snapshot.focusSeconds,
+    };
+  }
+  const interruption = buildInterruptionRecords(advanced.snapshot, effectiveNow, effectiveNow);
+  return {
+    snapshot: { ...advanced.snapshot, heartbeatAt: effectiveNow },
+    records: [...advanced.completedRecords, ...interruption.records],
+    completed: false,
+    focusSeconds: advanced.snapshot.focusSeconds + interruption.partialSeconds,
+  };
 }

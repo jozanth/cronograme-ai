@@ -1,4 +1,4 @@
-import type { AppState, Goal, SessionRecord } from './types';
+import type { AppState, Cronograma, Goal, SessionRecord } from './types';
 
 /** Total líquido acumulado de uma disciplina (inclui disciplinas removidas). */
 export interface DisciplineTotal {
@@ -9,15 +9,15 @@ export interface DisciplineTotal {
 }
 
 /**
- * Agrupa o foco líquido de todos os registros por disciplina. Disciplinas
- * cadastradas aparecem mesmo sem sessões (zero); disciplinas removidas usam o
- * nome do snapshot mais recente e permanecem no histórico.
+ * Agrupa o foco líquido de todos os registros do cronograma por disciplina.
+ * Disciplinas cadastradas aparecem mesmo sem sessões (zero); disciplinas
+ * removidas usam o nome do snapshot mais recente e permanecem no histórico.
  */
 export function computeDisciplineTotals(
-  state: Pick<AppState, 'disciplines' | 'records'>,
+  cronograma: Pick<Cronograma, 'disciplines' | 'sessions'>,
 ): DisciplineTotal[] {
   const totals = new Map<string, DisciplineTotal>();
-  for (const discipline of state.disciplines) {
+  for (const discipline of cronograma.disciplines) {
     totals.set(discipline.id, {
       disciplineId: discipline.id,
       name: discipline.name,
@@ -27,7 +27,7 @@ export function computeDisciplineTotals(
   }
 
   const latestNameForRemoved = new Map<string, { startedAt: number; name: string }>();
-  for (const record of state.records) {
+  for (const record of cronograma.sessions) {
     const seconds = Math.max(0, record.focusSeconds);
     let entry = totals.get(record.disciplineId);
     if (!entry) {
@@ -61,12 +61,12 @@ export function computeDisciplineTotals(
   return result.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
-/** Segundos líquidos de uma disciplina específica (histórico completo). */
+/** Segundos líquidos de uma disciplina específica no cronograma. */
 export function totalSecondsForDiscipline(
-  state: Pick<AppState, 'records'>,
+  cronograma: Pick<Cronograma, 'sessions'>,
   disciplineId: string,
 ): number {
-  return state.records.reduce(
+  return cronograma.sessions.reduce(
     (sum, record) =>
       record.disciplineId === disciplineId ? sum + Math.max(0, record.focusSeconds) : sum,
     0,
@@ -89,8 +89,29 @@ export function dayTotalSeconds(
 export function sortRecordsNewestFirst(records: SessionRecord[]): SessionRecord[] {
   return [...records].sort((a, b) => {
     if (b.endedAt !== a.endedAt) return b.endedAt - a.endedAt;
-    return b.startedAt - a.startedAt;
+    if (b.startedAt !== a.startedAt) return b.startedAt - a.startedAt;
+    const aBlock = a.blockIndex ?? -1;
+    const bBlock = b.blockIndex ?? -1;
+    if (bBlock !== aBlock) return bBlock - aBlock;
+    return b.id.localeCompare(a.id);
   });
+}
+
+/**
+ * Segundos líquidos acumulados dentro do escopo da meta:
+ * - disciplina inteira (sem subtopicIds): todos os registros da disciplina;
+ * - subtópicos: apenas registros cujo subtopicId está no escopo.
+ */
+export function goalScopeSeconds(
+  goal: Goal,
+  records: SessionRecord[],
+): number {
+  const scope = goal.subtopicIds && goal.subtopicIds.length > 0 ? new Set(goal.subtopicIds) : null;
+  return records.reduce((sum, record) => {
+    if (record.disciplineId !== goal.disciplineId) return sum;
+    if (scope && (!record.subtopicId || !scope.has(record.subtopicId))) return sum;
+    return sum + Math.max(0, record.focusSeconds);
+  }, 0);
 }
 
 export type GoalStatus = 'atingida' | 'vencida' | 'em-andamento' | 'no-prazo';
@@ -163,4 +184,48 @@ export function goalStatusLabel(status: GoalStatus): string {
     case 'no-prazo':
       return 'No prazo';
   }
+}
+
+/** Resumo de um cronograma exibido no Painel. */
+export interface CronogramaSummary {
+  todaySeconds: number;
+  totalSeconds: number;
+  /** Quantidade de metas que possuem carga horária alvo. */
+  goalsWithTarget: number;
+  /** Quantidade das metas com carga horária já atingidas. */
+  achievedGoals: number;
+}
+
+/** Calcula o resumo de um cronograma para o dia local informado. */
+export function panelSummary(cronograma: Cronograma, todayLocalDate: string): CronogramaSummary {
+  const todaySeconds = dayTotalSeconds(cronograma.sessions, todayLocalDate);
+  const totalSeconds = cronograma.sessions.reduce(
+    (sum, record) => sum + Math.max(0, record.focusSeconds),
+    0,
+  );
+  const goalsWithTarget = cronograma.goals.filter(
+    (goal) => typeof goal.targetMinutes === 'number',
+  );
+  const achievedGoals = goalsWithTarget.filter(
+    (goal) =>
+      getGoalProgress(goal, goalScopeSeconds(goal, cronograma.sessions), todayLocalDate)
+        .achieved,
+  ).length;
+  return {
+    todaySeconds,
+    totalSeconds,
+    goalsWithTarget: goalsWithTarget.length,
+    achievedGoals,
+  };
+}
+
+/** Soma consolidada das horas líquidas do dia local entre todos os cronogramas. */
+export function combinedDayTotal(
+  state: Pick<AppState, 'cronogramas'>,
+  todayLocalDate: string,
+): number {
+  return state.cronogramas.reduce(
+    (sum, cronograma) => sum + dayTotalSeconds(cronograma.sessions, todayLocalDate),
+    0,
+  );
 }

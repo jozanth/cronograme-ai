@@ -1,313 +1,886 @@
 import { act, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
-import { createSessionSnapshot } from '../domain/timer';
-import { STATE_STORAGE_KEY } from '../domain/storage';
-import { createInitialState, SCHEMA_VERSION, type AppState, type Discipline } from '../domain/types';
-import { AppStoreProvider, useAppStore, type AppStoreValue } from './store';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  loadState,
+  saveState,
+  STATE_STORAGE_KEY,
+} from '../domain/storage';
+import { advanceSession, createSessionSnapshot } from '../domain/timer';
+import {
+  DEFAULT_TIMER_PRESET,
+  type AppState,
+  type Cronograma,
+  type Discipline,
+  type SessionRecord,
+  type TimerPreset,
+} from '../domain/types';
+import {
+  AppStoreProvider,
+  useAppStore,
+  type AppStoreValue,
+  type CreateCronogramaResult,
+} from './store';
 
 let currentStore: AppStoreValue | null = null;
 
 function Probe() {
   const store = useAppStore();
   currentStore = store;
+  const selected = store.selectedCronograma;
+  const firstDiscipline = selected?.disciplines[0];
   return (
     <div>
-      <p data-testid="disciplines">{store.state.disciplines.map((item) => item.name).join(', ')}</p>
-      <p data-testid="records">{store.state.records.length}</p>
-      <p data-testid="active">{store.state.activeSession ? store.state.activeSession.id : 'nenhuma'}</p>
+      <p data-testid="cronogramas">
+        {store.state.cronogramas.map((item) => item.name).join(', ')}
+      </p>
+      <p data-testid="disciplines">
+        {selected
+          ? selected.disciplines.map((item) => item.name).join(', ')
+          : 'sem selecao'}
+      </p>
+      <p data-testid="all-records">
+        {store.state.cronogramas.reduce(
+          (sum, item) => sum + item.sessions.length,
+          0,
+        )}
+      </p>
+      <p data-testid="active">
+        {store.state.activeSession ? store.state.activeSession.id : 'nenhuma'}
+      </p>
       <p data-testid="preset">
-        {store.state.disciplines[0]
-          ? `${store.state.disciplines[0].timerPreset.focusMinutes}/${store.state.disciplines[0].timerPreset.breakMinutes}/${store.state.disciplines[0].timerPreset.pauses}`
+        {firstDiscipline
+          ? `${firstDiscipline.timerPreset.focusMinutes}/${firstDiscipline.timerPreset.breakMinutes}/${firstDiscipline.timerPreset.pauses}`
           : 'sem disciplina'}
       </p>
+      <p data-testid="view">{store.navigation.view}</p>
+      <p data-testid="selected">{selected ? selected.id : 'nenhum'}</p>
       <p data-testid="warning">{store.warning ?? ''}</p>
-      <button type="button" onClick={() => store.dispatch({ type: 'discipline/add', name: 'Matemática', now: 1000, id: 'd1' })}>
-        Criar disciplina
-      </button>
-      <button type="button" onClick={() => store.dismissWarning()}>
-        Dispensar aviso
-      </button>
+      <p data-testid="notice">{store.notice ?? ''}</p>
+      <p data-testid="panel-alert">{store.panelAlert ?? ''}</p>
     </div>
   );
 }
 
-function discipline(): Discipline {
+function renderStore() {
+  return render(
+    <AppStoreProvider>
+      <Probe />
+    </AppStoreProvider>,
+  );
+}
+
+function getStore(): AppStoreValue {
+  if (!currentStore) throw new Error('Store ainda não foi renderizado.');
+  return currentStore;
+}
+
+function makeDiscipline(
+  id: string,
+  name: string,
+  timerPreset: TimerPreset = { ...DEFAULT_TIMER_PRESET },
+): Discipline {
   return {
-    id: 'd1',
-    name: 'Matemática',
+    id,
+    name,
     subtopicsEnabled: false,
     subtopics: [],
-    timerPreset: { focusMinutes: 25, breakMinutes: 5, pauses: 1 },
+    timerPreset,
     createdAt: 1,
     updatedAt: 1,
   };
 }
 
-describe('store central (Context + reducer)', () => {
-  it('carrega o estado do armazenamento e persiste alterações entre recargas', async () => {
-    const user = userEvent.setup();
-    const { unmount } = render(
-      <AppStoreProvider>
-        <Probe />
-      </AppStoreProvider>,
-    );
-    expect(screen.getByTestId('disciplines')).toHaveTextContent('');
+function makeCronograma(
+  id: string,
+  name: string,
+  overrides: Partial<Cronograma> = {},
+): Cronograma {
+  return {
+    id,
+    name,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    disciplines: [],
+    scheduleEntries: [],
+    goals: [],
+    sessions: [],
+    ...overrides,
+  };
+}
 
-    await user.click(screen.getByRole('button', { name: 'Criar disciplina' }));
-    expect(screen.getByTestId('disciplines')).toHaveTextContent('Matemática');
+function stateWith(...cronogramas: Cronograma[]): AppState {
+  return { schemaVersion: 2, cronogramas, activeSession: null };
+}
 
-    const saved = JSON.parse(window.localStorage.getItem(STATE_STORAGE_KEY) ?? '{}') as AppState;
-    expect(saved.disciplines.map((item) => item.id)).toEqual(['d1']);
-
-    unmount();
-    render(
-      <AppStoreProvider>
-        <Probe />
-      </AppStoreProvider>,
-    );
-    expect(screen.getByTestId('disciplines')).toHaveTextContent('Matemática');
+function sessionSnapshot(
+  cronograma: Pick<Cronograma, 'id' | 'name'>,
+  disciplines: Array<{ id: string; name: string }>,
+  now: number,
+  id: string,
+  options: { preset?: TimerPreset; focusSeconds?: number } = {},
+) {
+  const preset = options.preset ?? { ...DEFAULT_TIMER_PRESET };
+  return createSessionSnapshot({
+    cronograma,
+    blocks: disciplines.map((discipline) => ({
+      disciplineId: discipline.id,
+      disciplineName: discipline.name,
+      focusSeconds: options.focusSeconds ?? 1500,
+    })),
+    preset,
+    breakSeconds: preset.breakMinutes * 60,
+    now,
+    id,
   });
+}
 
-  it('carrega o estado inicial quando o armazenamento está vazio', () => {
-    render(
-      <AppStoreProvider>
-        <Probe />
-      </AppStoreProvider>,
-    );
-    expect(screen.getByTestId('disciplines')).toHaveTextContent('');
-    expect(screen.getByTestId('records')).toHaveTextContent('0');
+beforeEach(() => {
+  currentStore = null;
+});
+
+describe('store central v2 e persistência', () => {
+  it('carrega vazio no Painel e persiste cronograma e disciplina entre recargas', () => {
+    const first = renderStore();
+    expect(screen.getByTestId('cronogramas')).toHaveTextContent('');
+    expect(screen.getByTestId('view')).toHaveTextContent('painel');
+    expect(screen.getByTestId('selected')).toHaveTextContent('nenhum');
     expect(screen.getByTestId('active')).toHaveTextContent('nenhuma');
-  });
 
-  it('recupera sessão ativa como interrompida ao carregar e limpa a sessão ativa', () => {
-    const now = 1_000_000;
-    const snapshot = createSessionSnapshot({
-      discipline: discipline(),
-      preset: { focusMinutes: 25, breakMinutes: 5, pauses: 1 },
-      now,
-      id: 'sess-1',
+    let created: CreateCronogramaResult = { ok: false };
+    act(() => {
+      created = getStore().createCronograma('  Faculdade  ');
     });
-    const storedState: AppState = {
-      ...createInitialState(),
-      schemaVersion: SCHEMA_VERSION,
-      disciplines: [discipline()],
-      activeSession: { ...snapshot, heartbeatAt: now + 90_000 },
-    };
-    window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(storedState));
+    expect(created.ok).toBe(true);
+    const newId = created.id as string;
+    expect(screen.getByTestId('cronogramas')).toHaveTextContent('Faculdade');
+    expect(screen.getByTestId('view')).toHaveTextContent('planejamento');
+    expect(screen.getByTestId('selected')).toHaveTextContent(newId);
 
-    render(
-      <AppStoreProvider>
-        <Probe />
-      </AppStoreProvider>,
+    act(() => {
+      getStore().dispatch({
+        type: 'discipline/add',
+        cronogramaId: newId,
+        name: 'Matemática',
+        now: 1000,
+        id: 'd1',
+      });
+    });
+    expect(screen.getByTestId('disciplines')).toHaveTextContent('Matemática');
+
+    const persisted = loadState().state;
+    expect(persisted.cronogramas).toHaveLength(1);
+    expect(persisted.cronogramas[0].name).toBe('Faculdade');
+    expect(persisted.cronogramas[0].disciplines[0].id).toBe('d1');
+
+    first.unmount();
+    renderStore();
+    expect(screen.getByTestId('cronogramas')).toHaveTextContent('Faculdade');
+    expect(screen.getByTestId('view')).toHaveTextContent('painel');
+    expect(screen.getByTestId('selected')).toHaveTextContent('nenhum');
+  });
+
+  it('mantém dados de cada cronograma isolados após novo carregamento', () => {
+    saveState(
+      stateWith(
+        makeCronograma('c1', 'Faculdade', {
+          disciplines: [makeDiscipline('d1', 'Física')],
+        }),
+        makeCronograma('c2', 'Concurso', {
+          disciplines: [makeDiscipline('d1', 'Física')],
+        }),
+      ),
     );
+    renderStore();
 
+    act(() => {
+      const store = getStore();
+      store.dispatch({
+        type: 'discipline/add',
+        cronogramaId: 'c1',
+        name: 'Matemática',
+        now: 1000,
+        id: 'a',
+      });
+      store.dispatch({
+        type: 'discipline/add',
+        cronogramaId: 'c2',
+        name: 'Matemática',
+        now: 1000,
+        id: 'b',
+      });
+      store.dispatch({
+        type: 'discipline/update',
+        cronogramaId: 'c1',
+        id: 'a',
+        name: 'Cálculo',
+        now: 2000,
+      });
+    });
+
+    const persisted = loadState().state;
+    expect(
+      persisted.cronogramas
+        .find((item) => item.id === 'c1')
+        ?.disciplines.map((item) => item.name),
+    ).toEqual(['Física', 'Cálculo']);
+    expect(
+      persisted.cronogramas
+        .find((item) => item.id === 'c2')
+        ?.disciplines.map((item) => item.name),
+    ).toEqual(['Física', 'Matemática']);
+  });
+
+  it('aplica ações de planejamento somente no cronograma informado', () => {
+    saveState(
+      stateWith(
+        makeCronograma('c1', 'Faculdade', {
+          disciplines: [makeDiscipline('d1', 'Matemática')],
+        }),
+        makeCronograma('c2', 'Concurso', {
+          disciplines: [makeDiscipline('d1', 'Matemática')],
+        }),
+      ),
+    );
+    renderStore();
+
+    act(() => {
+      const store = getStore();
+      store.dispatch({
+        type: 'schedule/add',
+        cronogramaId: 'c1',
+        draft: { dayOfWeek: 1, startMinutes: 480, endMinutes: 540, disciplineId: 'd1' },
+        id: 'e1',
+      });
+      store.dispatch({
+        type: 'goal/save',
+        cronogramaId: 'c1',
+        disciplineId: 'd1',
+        targetMinutes: 60,
+        newId: 'g1',
+      });
+      store.dispatch({
+        type: 'subtopic/toggle',
+        cronogramaId: 'c1',
+        disciplineId: 'd1',
+        enabled: true,
+        now: 2000,
+      });
+      store.dispatch({
+        type: 'discipline/remove',
+        cronogramaId: 'inexistente',
+        id: 'd1',
+      });
+    });
+
+    const state = loadState().state;
+    const c1 = state.cronogramas.find((item) => item.id === 'c1');
+    const c2 = state.cronogramas.find((item) => item.id === 'c2');
+    expect(c1?.scheduleEntries).toHaveLength(1);
+    expect(c1?.goals).toHaveLength(1);
+    expect(c1?.disciplines[0].subtopicsEnabled).toBe(true);
+    expect(c2?.scheduleEntries).toEqual([]);
+    expect(c2?.goals).toEqual([]);
+    expect(c2?.disciplines[0].subtopicsEnabled).toBe(false);
+  });
+
+  it('recupera sessão ativa como interrompida ao carregar e não duplica ao recarregar', () => {
+    const now = 1_000_000;
+    const cronograma = makeCronograma('c1', 'Faculdade', {
+      disciplines: [makeDiscipline('d1', 'Matemática')],
+    });
+    const snapshot = sessionSnapshot(
+      cronograma,
+      [{ id: 'd1', name: 'Matemática' }],
+      now,
+      'sess-1',
+      { focusSeconds: 1500 },
+    );
+    saveState({
+      ...stateWith(cronograma),
+      activeSession: { ...snapshot, heartbeatAt: now + 90_000 },
+    });
+
+    const first = renderStore();
     expect(screen.getByTestId('active')).toHaveTextContent('nenhuma');
-    expect(screen.getByTestId('records')).toHaveTextContent('1');
-    const saved = JSON.parse(window.localStorage.getItem(STATE_STORAGE_KEY) ?? '{}') as AppState;
-    expect(saved.activeSession).toBeNull();
-    expect(saved.records).toHaveLength(1);
-    expect(saved.records[0]).toMatchObject({
-      id: 'sess-1',
+    expect(screen.getByTestId('all-records')).toHaveTextContent('1');
+    expect(screen.getByTestId('view')).toHaveTextContent('painel');
+
+    const persisted = loadState().state;
+    expect(persisted.activeSession).toBeNull();
+    expect(persisted.cronogramas[0].sessions).toHaveLength(1);
+    expect(persisted.cronogramas[0].sessions[0]).toMatchObject({
+      id: 'record_sess-1_0',
+      sessionId: 'sess-1',
+      blockIndex: 0,
       status: 'interrompida',
       focusSeconds: 90,
+      cronogramaId: 'c1',
+      cronogramaName: 'Faculdade',
       disciplineName: 'Matemática',
     });
+
+    first.unmount();
+    renderStore();
+    expect(screen.getByTestId('all-records')).toHaveTextContent('1');
+    expect(loadState().state.cronogramas[0].sessions).toHaveLength(1);
   });
 
-  it('atualiza o preset da disciplina ao iniciar e cria um único registro ao encerrar', () => {
-    window.localStorage.setItem(
-      STATE_STORAGE_KEY,
-      JSON.stringify({
-        ...createInitialState(),
-        disciplines: [discipline()],
-      }),
-    );
-    render(
-      <AppStoreProvider>
-        <Probe />
-      </AppStoreProvider>,
-    );
-    expect(currentStore).not.toBeNull();
-    const store = currentStore as unknown as AppStoreValue;
-    const now = 500_000;
-    const preset = { focusMinutes: 30, breakMinutes: 10, pauses: 2 };
-    const snapshot = createSessionSnapshot({
-      discipline: discipline(),
-      preset,
+  it('descarta snapshot ativo órfão com aviso e sem criar registro', () => {
+    const now = 2_000_000;
+    const snapshot = sessionSnapshot(
+      { id: 'fantasma', name: 'Cronograma removido' },
+      [{ id: 'd1', name: 'Matemática' }],
       now,
-      id: 'sess-2',
+      'sess-orfa',
+    );
+    saveState({
+      ...stateWith(
+        makeCronograma('c1', 'Faculdade', {
+          disciplines: [makeDiscipline('d1', 'Matemática')],
+        }),
+      ),
+      activeSession: { ...snapshot, heartbeatAt: now + 30_000 },
     });
+    renderStore();
+
+    expect(screen.getByTestId('warning')).toHaveTextContent(
+      'A sessão ativa foi descartada porque o cronograma de origem não existe mais. Nenhum registro foi criado.',
+    );
+    expect(screen.getByTestId('active')).toHaveTextContent('nenhuma');
+    expect(screen.getByTestId('all-records')).toHaveTextContent('0');
+    expect(loadState().state.activeSession).toBeNull();
+    expect(loadState().state.cronogramas[0].sessions).toEqual([]);
 
     act(() => {
-      store.dispatch({ type: 'session/start', snapshot, preset, now });
+      getStore().dismissWarning();
     });
-    expect(screen.getByTestId('active')).toHaveTextContent('sess-2');
-    expect(screen.getByTestId('preset')).toHaveTextContent('30/10/2');
+    expect(screen.getByTestId('warning')).toHaveTextContent('');
+  });
+});
+
+describe('ações de sessão no store', () => {
+  it('atualiza o preset das disciplinas participantes no cronograma de origem', () => {
+    const c1 = makeCronograma('c1', 'Faculdade', {
+      disciplines: [
+        makeDiscipline('d1', 'Matemática'),
+        makeDiscipline('d2', 'Física'),
+        makeDiscipline('d3', 'Química'),
+      ],
+    });
+    const c2 = makeCronograma('c2', 'Concurso', {
+      disciplines: [makeDiscipline('x1', 'Matemática')],
+    });
+    saveState(stateWith(c1, c2));
+    renderStore();
+
+    const now = 500_000;
+    const newPreset = { focusMinutes: 30, breakMinutes: 8, pauses: 2 };
+    const snapshot = sessionSnapshot(
+      c1,
+      [
+        { id: 'd1', name: 'Matemática' },
+        { id: 'd2', name: 'Física' },
+      ],
+      now,
+      'sess-2',
+      { preset: newPreset },
+    );
 
     act(() => {
+      const store = getStore();
+      store.dispatch({ type: 'session/start', snapshot, preset: newPreset, now });
+      // Nova tentativa de iniciar com sessão ativa é ignorada.
+      store.dispatch({
+        type: 'session/start',
+        snapshot: sessionSnapshot(c2, [{ id: 'x1', name: 'Matemática' }], now, 'sess-3'),
+        preset: newPreset,
+        now,
+      });
       store.dispatch({
         type: 'session/update',
         snapshot: { ...snapshot, heartbeatAt: now + 30_000 },
       });
+      store.dispatch({
+        type: 'session/update',
+        snapshot: { ...snapshot, id: 'outra', heartbeatAt: now + 60_000 },
+      });
     });
-    expect(currentStore?.state.activeSession?.heartbeatAt).toBe(now + 30_000);
 
-    const record = {
+    expect(screen.getByTestId('active')).toHaveTextContent('sess-2');
+    const state = loadState().state;
+    expect(state.activeSession).toMatchObject({
       id: 'sess-2',
+      cronogramaId: 'c1',
+      heartbeatAt: now + 30_000,
+    });
+    const updatedC1 = state.cronogramas.find((item) => item.id === 'c1');
+    expect(updatedC1?.disciplines.find((item) => item.id === 'd1')?.timerPreset).toEqual(newPreset);
+    expect(updatedC1?.disciplines.find((item) => item.id === 'd2')?.timerPreset).toEqual(newPreset);
+    expect(updatedC1?.disciplines.find((item) => item.id === 'd3')?.timerPreset).toEqual(
+      DEFAULT_TIMER_PRESET,
+    );
+    expect(
+      state.cronogramas
+        .find((item) => item.id === 'c2')
+        ?.disciplines.find((item) => item.id === 'x1')?.timerPreset,
+    ).toEqual(DEFAULT_TIMER_PRESET);
+  });
+
+  it('não sobrescreve presets ao iniciar no modo Dia da grade', () => {
+    const cronograma = makeCronograma('c1', 'Faculdade', {
+      disciplines: [makeDiscipline('d1', 'Matemática')],
+    });
+    saveState(stateWith(cronograma));
+    renderStore();
+
+    const preset = { focusMinutes: 45, breakMinutes: 10, pauses: 1 };
+    const snapshot = sessionSnapshot(
+      cronograma,
+      [{ id: 'd1', name: 'Matemática' }],
+      1000,
+      'sess-grade',
+      { preset },
+    );
+    act(() => {
+      getStore().dispatch({
+        type: 'session/start',
+        snapshot,
+        preset,
+        now: 1000,
+        updatePresets: false,
+      });
+    });
+    const state = loadState().state;
+    expect(state.activeSession?.cronogramaId).toBe('c1');
+    expect(state.cronogramas[0].disciplines[0].timerPreset).toEqual(DEFAULT_TIMER_PRESET);
+  });
+
+  it('grava registros por bloco no cronograma de origem com idempotência', () => {
+    const c1 = makeCronograma('c1', 'Faculdade', {
+      disciplines: [
+        makeDiscipline('d1', 'Matemática'),
+        makeDiscipline('d2', 'Física'),
+      ],
+    });
+    const c2 = makeCronograma('c2', 'Concurso', {
+      disciplines: [makeDiscipline('x1', 'Matemática')],
+    });
+    saveState(stateWith(c1, c2));
+    renderStore();
+
+    const now = 1_000_000;
+    const preset = { focusMinutes: 25, breakMinutes: 5, pauses: 1 };
+    const snapshot = sessionSnapshot(
+      c1,
+      [
+        { id: 'd1', name: 'Matemática' },
+        { id: 'd2', name: 'Física' },
+      ],
+      now,
+      'sess-advance',
+      { preset, focusSeconds: 1500 },
+    );
+
+    act(() => {
+      getStore().dispatch({ type: 'session/start', snapshot, preset, now });
+    });
+
+    // Navegar ao Painel não interrompe nem muda o cronograma de origem.
+    act(() => {
+      getStore().navigate('painel');
+    });
+    expect(screen.getByTestId('view')).toHaveTextContent('painel');
+    expect(screen.getByTestId('active')).toHaveTextContent('sess-advance');
+
+    const firstAdvance = advanceSession(snapshot, now + 1500 * 1000);
+    expect(firstAdvance.completed).toBe(false);
+    expect(firstAdvance.completedRecords).toHaveLength(1);
+    act(() => {
+      const store = getStore();
+      const action = {
+        type: 'session/advance' as const,
+        snapshot: firstAdvance.snapshot,
+        records: firstAdvance.completedRecords,
+        completed: false,
+      };
+      store.dispatch(action);
+      store.dispatch(action);
+    });
+
+    let state = loadState().state;
+    expect(state.activeSession?.phase).toBe('intervalo');
+    expect(state.cronogramas.find((item) => item.id === 'c1')?.sessions).toHaveLength(1);
+
+    const finalAdvance = advanceSession(snapshot, now + (1500 + 300 + 1500) * 1000);
+    expect(finalAdvance.completed).toBe(true);
+    expect(finalAdvance.completedRecords).toHaveLength(2);
+    act(() => {
+      getStore().dispatch({
+        type: 'session/advance',
+        snapshot: finalAdvance.snapshot,
+        records: finalAdvance.completedRecords,
+        completed: true,
+      });
+    });
+
+    state = loadState().state;
+    expect(state.activeSession).toBeNull();
+    const c1Sessions = state.cronogramas.find((item) => item.id === 'c1')?.sessions ?? [];
+    expect(c1Sessions).toHaveLength(2);
+    expect(c1Sessions.map((record) => record.blockIndex)).toEqual([0, 1]);
+    expect(c1Sessions.map((record) => record.status)).toEqual(['concluida', 'concluida']);
+    expect(c1Sessions.map((record) => record.focusSeconds)).toEqual([1500, 1500]);
+    expect(c1Sessions.every((record) => record.sessionId === 'sess-advance')).toBe(true);
+    expect(c1Sessions.every((record) => record.cronogramaId === 'c1')).toBe(true);
+    expect(state.cronogramas.find((item) => item.id === 'c2')?.sessions).toEqual([]);
+  });
+
+  it('finaliza sessão manualmente gravando só os registros recebidos e ignorando sessão diferente', () => {
+    const c1 = makeCronograma('c1', 'Faculdade', {
+      disciplines: [makeDiscipline('d1', 'Matemática')],
+    });
+    saveState(stateWith(c1));
+    renderStore();
+
+    const now = 2_000_000;
+    const preset = { focusMinutes: 25, breakMinutes: 5, pauses: 1 };
+    const snapshot = sessionSnapshot(c1, [{ id: 'd1', name: 'Matemática' }], now, 'sess-finish', {
+      preset,
+    });
+    const record: SessionRecord = {
+      id: 'record_sess-finish_0',
+      cronogramaId: 'c1',
+      cronogramaName: 'Faculdade',
       disciplineId: 'd1',
       disciplineName: 'Matemática',
       localDate: snapshot.localDate,
       startedAt: now,
       endedAt: now + 60_000,
       focusSeconds: 60,
-      status: 'concluida' as const,
+      status: 'interrompida',
+      sessionId: 'sess-finish',
+      blockIndex: 0,
     };
+
     act(() => {
-      store.dispatch({ type: 'session/finish', record, sessionId: 'sess-2' });
+      getStore().dispatch({ type: 'session/start', snapshot, preset, now });
+      getStore().dispatch({
+        type: 'session/finish',
+        records: [record],
+        sessionId: 'outra-sessao',
+      });
     });
-    expect(screen.getByTestId('records')).toHaveTextContent('1');
+    expect(screen.getByTestId('active')).toHaveTextContent('sess-finish');
+    expect(loadState().state.cronogramas[0].sessions).toHaveLength(0);
+
+    act(() => {
+      getStore().navigate('painel');
+      getStore().dispatch({
+        type: 'session/finish',
+        records: [record],
+        sessionId: 'sess-finish',
+      });
+    });
     expect(screen.getByTestId('active')).toHaveTextContent('nenhuma');
+    let state = loadState().state;
+    expect(state.cronogramas[0].sessions).toEqual([record]);
+    expect(state.cronogramas[0].sessions[0].sessionId).toBe('sess-finish');
 
-    // Nova tentativa de encerrar a mesma sessão não duplica o registro.
     act(() => {
-      store.dispatch({ type: 'session/finish', record, sessionId: 'sess-2' });
+      getStore().dispatch({
+        type: 'session/finish',
+        records: [record, { ...record, id: 'record_sess-finish_1', blockIndex: 1 }],
+        sessionId: 'sess-finish',
+      });
     });
-    expect(screen.getByTestId('records')).toHaveTextContent('1');
-    expect(currentStore?.state.records).toHaveLength(1);
-  });
+    state = loadState().state;
+    expect(state.cronogramas[0].sessions).toHaveLength(1);
 
-  it('ignora atualização de sessão de uma sessão diferente da ativa', () => {
-    const snapshot = createSessionSnapshot({
-      discipline: discipline(),
-      preset: { focusMinutes: 25, breakMinutes: 5, pauses: 1 },
-      now: 1000,
-      id: 'sess-a',
+    // Idempotência também por (sessionId, blockIndex) quando o ID difere.
+    act(() => {
+      getStore().dispatch({
+        type: 'session/finish',
+        records: [{ ...record, id: 'outro-id' }],
+      });
     });
-    render(
-      <AppStoreProvider>
-        <Probe />
-      </AppStoreProvider>,
+    expect(loadState().state.cronogramas[0].sessions).toHaveLength(1);
+  });
+});
+
+describe('navegação, seleção e bloqueios', () => {
+  function seedTwo() {
+    saveState(
+      stateWith(
+        makeCronograma('c1', 'Faculdade', {
+          disciplines: [makeDiscipline('d1', 'Matemática')],
+        }),
+        makeCronograma('c2', 'Concurso', {
+          disciplines: [makeDiscipline('d1', 'Matemática')],
+        }),
+      ),
     );
-    const liveStore = currentStore as unknown as AppStoreValue;
+  }
+
+  it('exige cronograma selecionado para acessar seções e mantém seleção ao voltar ao Painel', () => {
+    seedTwo();
+    renderStore();
+
     act(() => {
-      liveStore.dispatch({
-        type: 'session/start',
-        snapshot,
-        preset: { focusMinutes: 25, breakMinutes: 5, pauses: 1 },
-        now: 1000,
-      });
-      liveStore.dispatch({
-        type: 'session/update',
-        snapshot: { ...snapshot, id: 'outra', heartbeatAt: 2000 },
-      });
+      getStore().navigate('estudar');
     });
-    expect(currentStore?.state.activeSession?.id).toBe('sess-a');
+    expect(screen.getByTestId('view')).toHaveTextContent('painel');
+    expect(screen.getByTestId('panel-alert')).toHaveTextContent(
+      'Selecione ou crie um cronograma no Painel para acessar Planejamento, Estudar e Registros.',
+    );
+
+    act(() => {
+      getStore().navigate('planejamento');
+    });
+    expect(screen.getByTestId('view')).toHaveTextContent('painel');
+    expect(screen.getByTestId('panel-alert')).toHaveTextContent('Selecione ou crie um cronograma');
+
+    act(() => {
+      getStore().navigate('painel');
+    });
+    expect(screen.getByTestId('panel-alert')).toHaveTextContent('');
+
+    let selected = false;
+    act(() => {
+      selected = getStore().selectCronograma('c1');
+    });
+    expect(selected).toBe(true);
+    expect(screen.getByTestId('view')).toHaveTextContent('planejamento');
+    expect(screen.getByTestId('selected')).toHaveTextContent('c1');
+    expect(screen.getByTestId('disciplines')).toHaveTextContent('Matemática');
+
+    act(() => {
+      selected = getStore().selectCronograma('inexistente');
+    });
+    expect(selected).toBe(false);
+    expect(screen.getByTestId('selected')).toHaveTextContent('c1');
+
+    act(() => {
+      getStore().navigate('painel');
+    });
+    expect(screen.getByTestId('view')).toHaveTextContent('painel');
+    expect(screen.getByTestId('selected')).toHaveTextContent('c1');
+
+    act(() => {
+      getStore().navigate('registros');
+    });
+    expect(screen.getByTestId('view')).toHaveTextContent('registros');
+    expect(screen.getByTestId('selected')).toHaveTextContent('c1');
   });
 
-  it('exibe e dispensa o aviso de JSON corrompido', async () => {
-    const user = userEvent.setup();
+  it('valida nome ao criar cronograma e seleciona o novo abrindo Planejamento vazio', () => {
+    seedTwo();
+    renderStore();
+
+    let result: CreateCronogramaResult = { ok: false };
+    act(() => {
+      result = getStore().createCronograma('   ');
+    });
+    expect(result).toEqual({ ok: false, error: 'Informe o nome do cronograma.' });
+    expect(screen.getByTestId('cronogramas')).toHaveTextContent('Faculdade, Concurso');
+    expect(screen.getByTestId('selected')).toHaveTextContent('nenhum');
+
+    act(() => {
+      result = getStore().createCronograma('concurso');
+    });
+    expect(result).toEqual({ ok: false, error: 'Já existe um cronograma com esse nome.' });
+    expect(screen.getByTestId('cronogramas')).toHaveTextContent('Faculdade, Concurso');
+
+    act(() => {
+      result = getStore().createCronograma('Novo objetivo');
+    });
+    expect(result.ok).toBe(true);
+    expect(screen.getByTestId('view')).toHaveTextContent('planejamento');
+    expect(screen.getByTestId('selected')).toHaveTextContent(result.id as string);
+    expect(screen.getByTestId('disciplines')).toHaveTextContent('');
+
+    const persisted = loadState().state;
+    const created = persisted.cronogramas.find((item) => item.name === 'Novo objetivo');
+    expect(created).toMatchObject({
+      disciplines: [],
+      scheduleEntries: [],
+      goals: [],
+      sessions: [],
+    });
+  });
+
+  it('bloqueia troca e criação durante sessão ativa, permite o cronograma de origem e retomar', () => {
+    seedTwo();
+    renderStore();
+
+    act(() => {
+      getStore().selectCronograma('c1');
+    });
+    const now = 3_000_000;
+    const preset = { focusMinutes: 25, breakMinutes: 5, pauses: 1 };
+    const snapshot = sessionSnapshot(c1(), [{ id: 'd1', name: 'Matemática' }], now, 'sess-ativa', {
+      preset,
+    });
+    function c1(): Cronograma {
+      return (
+        loadState().state.cronogramas.find((item) => item.id === 'c1') as Cronograma
+      );
+    }
+
+    act(() => {
+      getStore().dispatch({ type: 'session/start', snapshot, preset, now });
+      getStore().navigate('painel');
+    });
+    expect(screen.getByTestId('active')).toHaveTextContent('sess-ativa');
+
+    let selected = true;
+    act(() => {
+      selected = getStore().selectCronograma('c2');
+    });
+    expect(selected).toBe(false);
+    expect(screen.getByTestId('selected')).toHaveTextContent('c1');
+    expect(screen.getByTestId('view')).toHaveTextContent('painel');
+    expect(screen.getByTestId('panel-alert')).toHaveTextContent(
+      'Conclua ou encerre a sessão ativa em "Faculdade" para trocar de cronograma.',
+    );
+
+    let canCreate = true;
+    act(() => {
+      canCreate = getStore().requestCreateCronograma();
+    });
+    expect(canCreate).toBe(false);
+    expect(screen.getByTestId('panel-alert')).toHaveTextContent(
+      'Conclua ou encerre a sessão ativa em "Faculdade" para criar um novo cronograma.',
+    );
+
+    act(() => {
+      const result = getStore().createCronograma('Outro');
+      expect(result.ok).toBe(false);
+    });
+    expect(screen.getByTestId('panel-alert')).toHaveTextContent(
+      'Conclua ou encerre a sessão ativa em "Faculdade" para criar um novo cronograma.',
+    );
+    expect(loadState().state.cronogramas).toHaveLength(2);
+
+    // Selecionar o cronograma de origem da sessão continua permitido.
+    act(() => {
+      selected = getStore().selectCronograma('c1');
+    });
+    expect(selected).toBe(true);
+    expect(screen.getByTestId('view')).toHaveTextContent('planejamento');
+    expect(screen.getByTestId('panel-alert')).toHaveTextContent('');
+
+    act(() => {
+      getStore().navigate('painel');
+    });
+    act(() => {
+      getStore().resumeActiveSession();
+    });
+    expect(screen.getByTestId('view')).toHaveTextContent('estudar');
+    expect(screen.getByTestId('selected')).toHaveTextContent('c1');
+    expect(screen.getByTestId('active')).toHaveTextContent('sess-ativa');
+
+    // Sem sessão ativa, a troca é liberada.
+    act(() => {
+      getStore().navigate('painel');
+      getStore().dispatch({
+        type: 'session/finish',
+        records: [],
+        sessionId: 'sess-ativa',
+      });
+    });
+    expect(screen.getByTestId('active')).toHaveTextContent('nenhuma');
+    act(() => {
+      selected = getStore().selectCronograma('c2');
+    });
+    expect(selected).toBe(true);
+    expect(screen.getByTestId('selected')).toHaveTextContent('c2');
+    expect(screen.getByTestId('view')).toHaveTextContent('planejamento');
+
+    act(() => {
+      canCreate = getStore().requestCreateCronograma();
+    });
+    expect(canCreate).toBe(true);
+  });
+});
+
+describe('avisos, notificação de migração e flush de heartbeat', () => {
+  it('exibe e dispensa aviso de dados corrompidos', () => {
     window.localStorage.setItem(STATE_STORAGE_KEY, '{quebrado');
-    render(
-      <AppStoreProvider>
-        <Probe />
-      </AppStoreProvider>,
+    renderStore();
+    expect(screen.getByTestId('warning')).toHaveTextContent(
+      'Não foi possível ler os dados salvos',
     );
-    expect(screen.getByTestId('warning')).toHaveTextContent('Não foi possível ler os dados salvos');
 
-    await user.click(screen.getByRole('button', { name: 'Dispensar aviso' }));
+    act(() => {
+      getStore().dismissWarning();
+    });
     expect(screen.getByTestId('warning')).toHaveTextContent('');
   });
 
-  it('mantém presets independentes por disciplina ao iniciar sessões', () => {
-    const second: Discipline = {
-      ...discipline(),
-      id: 'd2',
-      name: 'Física',
-      timerPreset: { focusMinutes: 50, breakMinutes: 10, pauses: 2 },
-    };
-    window.localStorage.setItem(
-      STATE_STORAGE_KEY,
-      JSON.stringify({
-        ...createInitialState(),
-        disciplines: [discipline(), second],
-      }),
-    );
-    render(
-      <AppStoreProvider>
-        <Probe />
-      </AppStoreProvider>,
-    );
-    const store = currentStore as unknown as AppStoreValue;
-    const now = 10_000;
-    const newPreset = { focusMinutes: 30, breakMinutes: 8, pauses: 2 };
-    const snapshot = createSessionSnapshot({
-      discipline: discipline(),
-      preset: newPreset,
-      now,
-      id: 'sess-d1',
+  it('exibe aviso quando o salvamento falha por cota', () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
     });
+    try {
+      renderStore();
+      expect(screen.getByTestId('warning')).toHaveTextContent(
+        'Não foi possível salvar os dados neste navegador. Verifique o espaço disponível.',
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('migra dados v1 ao carregar e exibe a notificação única dispensável', () => {
+    const legacy = JSON.stringify({
+      schemaVersion: 1,
+      disciplines: [],
+      schedule: [],
+      goals: [],
+      records: [],
+      activeSession: null,
+    });
+    window.localStorage.setItem(STATE_STORAGE_KEY, legacy);
+    const first = renderStore();
+
+    expect(screen.getByTestId('notice')).toHaveTextContent(
+      'Seus dados da versão anterior foram organizados no cronograma "Meu cronograma".',
+    );
+    expect(screen.getByTestId('cronogramas')).toHaveTextContent('Meu cronograma');
+    expect(screen.getByTestId('view')).toHaveTextContent('painel');
 
     act(() => {
-      store.dispatch({ type: 'session/start', snapshot, preset: newPreset, now });
-      store.dispatch({
-        type: 'session/finish',
-        record: {
-          id: 'sess-d1',
-          disciplineId: 'd1',
-          disciplineName: 'Matemática',
-          localDate: snapshot.localDate,
-          startedAt: now,
-          endedAt: now + 1000,
-          focusSeconds: 1,
-          status: 'interrompida',
-        },
-        sessionId: 'sess-d1',
-      });
+      getStore().dismissNotice();
     });
+    expect(screen.getByTestId('notice')).toHaveTextContent('');
 
-    const updated = currentStore as unknown as AppStoreValue;
-    expect(updated.state.disciplines.find((item) => item.id === 'd1')?.timerPreset).toEqual(
-      newPreset,
-    );
-    expect(updated.state.disciplines.find((item) => item.id === 'd2')?.timerPreset).toEqual({
-      focusMinutes: 50,
-      breakMinutes: 10,
-      pauses: 2,
-    });
+    first.unmount();
+    renderStore();
+    expect(screen.getByTestId('notice')).toHaveTextContent('');
+    expect(screen.getByTestId('cronogramas')).toHaveTextContent('Meu cronograma');
   });
 
   it('grava o heartbeat da sessão ativa ao sair e recupera como interrompida ao recarregar', () => {
     vi.useFakeTimers();
     const start = new Date(2026, 11, 22, 10, 0, 0).getTime();
     vi.setSystemTime(start);
-    const snapshot = createSessionSnapshot({
-      discipline: discipline(),
-      preset: { focusMinutes: 25, breakMinutes: 5, pauses: 1 },
-      now: start,
-      id: 'sess-heartbeat',
+    const cronograma = makeCronograma('c1', 'Faculdade', {
+      disciplines: [makeDiscipline('d1', 'Matemática')],
     });
-    window.localStorage.setItem(
-      STATE_STORAGE_KEY,
-      JSON.stringify({
-        ...createInitialState(),
-        disciplines: [discipline()],
-      }),
+    saveState(stateWith(cronograma));
+
+    const first = renderStore();
+    const preset = { focusMinutes: 25, breakMinutes: 5, pauses: 1 };
+    const snapshot = sessionSnapshot(
+      cronograma,
+      [{ id: 'd1', name: 'Matemática' }],
+      start,
+      'sess-heartbeat',
+      { preset },
     );
 
-    const first = render(
-      <AppStoreProvider>
-        <Probe />
-      </AppStoreProvider>,
-    );
-    const store = currentStore as unknown as AppStoreValue;
     act(() => {
-      store.dispatch({
-        type: 'session/start',
-        snapshot,
-        preset: { focusMinutes: 25, breakMinutes: 5, pauses: 1 },
-        now: start,
-      });
+      getStore().dispatch({ type: 'session/start', snapshot, preset, now: start });
     });
     expect(screen.getByTestId('active')).toHaveTextContent('sess-heartbeat');
 
@@ -316,27 +889,24 @@ describe('store central (Context + reducer)', () => {
       window.dispatchEvent(new Event('pagehide'));
     });
 
-    const savedBeforeReload = JSON.parse(
-      window.localStorage.getItem(STATE_STORAGE_KEY) ?? '{}',
-    ) as AppState;
+    const savedBeforeReload = loadState().state;
     expect(savedBeforeReload.activeSession?.heartbeatAt).toBe(start + 45_000);
+    expect(savedBeforeReload.activeSession?.id).toBe('sess-heartbeat');
 
     first.unmount();
-    render(
-      <AppStoreProvider>
-        <Probe />
-      </AppStoreProvider>,
-    );
+    renderStore();
     expect(screen.getByTestId('active')).toHaveTextContent('nenhuma');
-    const recovered = JSON.parse(
-      window.localStorage.getItem(STATE_STORAGE_KEY) ?? '{}',
-    ) as AppState;
+    expect(screen.getByTestId('all-records')).toHaveTextContent('1');
+    const recovered = loadState().state;
     expect(recovered.activeSession).toBeNull();
-    expect(recovered.records).toHaveLength(1);
-    expect(recovered.records[0]).toMatchObject({
-      id: 'sess-heartbeat',
+    expect(recovered.cronogramas[0].sessions).toHaveLength(1);
+    expect(recovered.cronogramas[0].sessions[0]).toMatchObject({
+      id: 'record_sess-heartbeat_0',
+      sessionId: 'sess-heartbeat',
+      blockIndex: 0,
       status: 'interrompida',
       focusSeconds: 45,
+      disciplineId: 'd1',
     });
   });
 });

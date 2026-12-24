@@ -1,7 +1,9 @@
 import { createId } from './time';
 import {
   DEFAULT_TIMER_PRESET,
+  SCHEMA_VERSION,
   type AppState,
+  type Cronograma,
   type Discipline,
   type Goal,
   type ScheduleEntry,
@@ -9,11 +11,14 @@ import {
 } from './types';
 import {
   normalizeName,
+  validateCronogramaName,
   validateDisciplineName,
   validateGoalInput,
+  validateGoalScope,
   validateScheduleEntry,
   validateSubtopicName,
   type GoalDraft,
+  type GoalScopeDraft,
   type ScheduleDraft,
 } from './validation';
 
@@ -25,13 +30,48 @@ export function disciplineHasSubtopics(discipline: Discipline): boolean {
   return discipline.subtopicsEnabled && discipline.subtopics.length > 0;
 }
 
-export function addDiscipline(
+export function findCronograma(state: AppState, id: string | undefined): Cronograma | undefined {
+  if (!id) return undefined;
+  return state.cronogramas.find((cronograma) => cronograma.id === id);
+}
+
+/** Cria um cronograma vazio com nome validado e único no estado. */
+export function addCronograma(
   state: AppState,
+  input: { name: string },
+  now: number = Date.now(),
+  id: string = createId('cron'),
+): DomainResult<AppState> {
+  const error = validateCronogramaName(input.name, state.cronogramas);
+  if (error) return { ok: false, error };
+  const timestamp = new Date(now).toISOString();
+  const cronograma: Cronograma = {
+    id,
+    name: normalizeName(input.name),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    disciplines: [],
+    scheduleEntries: [],
+    goals: [],
+    sessions: [],
+  };
+  return {
+    ok: true,
+    value: {
+      ...state,
+      schemaVersion: SCHEMA_VERSION,
+      cronogramas: [...state.cronogramas, cronograma],
+    },
+  };
+}
+
+export function addDiscipline(
+  cronograma: Cronograma,
   input: { name: string; subtopicsEnabled?: boolean },
   now: number = Date.now(),
   id: string = createId('disc'),
-): DomainResult<AppState> {
-  const error = validateDisciplineName(input.name, state.disciplines);
+): DomainResult<Cronograma> {
+  const error = validateDisciplineName(input.name, cronograma.disciplines);
   if (error) return { ok: false, error };
 
   const discipline: Discipline = {
@@ -43,20 +83,23 @@ export function addDiscipline(
     createdAt: now,
     updatedAt: now,
   };
-  return { ok: true, value: { ...state, disciplines: [...state.disciplines, discipline] } };
+  return {
+    ok: true,
+    value: { ...cronograma, disciplines: [...cronograma.disciplines, discipline] },
+  };
 }
 
 export function updateDiscipline(
-  state: AppState,
+  cronograma: Cronograma,
   id: string,
   input: { name?: string; subtopicsEnabled?: boolean },
   now: number = Date.now(),
-): DomainResult<AppState> {
-  const current = state.disciplines.find((discipline) => discipline.id === id);
+): DomainResult<Cronograma> {
+  const current = cronograma.disciplines.find((discipline) => discipline.id === id);
   if (!current) return { ok: false, error: 'Disciplina não encontrada.' };
 
   const nextName = input.name ?? current.name;
-  const error = validateDisciplineName(nextName, state.disciplines, id);
+  const error = validateDisciplineName(nextName, cronograma.disciplines, id);
   if (error) return { ok: false, error };
 
   const nextEnabled = input.subtopicsEnabled ?? current.subtopicsEnabled;
@@ -66,52 +109,55 @@ export function updateDiscipline(
     subtopicsEnabled: nextEnabled,
     updatedAt: now,
   };
-  const disciplines = state.disciplines.map((item) => (item.id === id ? updated : item));
-  const schedule =
+  const disciplines = cronograma.disciplines.map((item) => (item.id === id ? updated : item));
+  const scheduleEntries =
     current.subtopicsEnabled && !nextEnabled
-      ? state.schedule.map((entry) =>
+      ? cronograma.scheduleEntries.map((entry) =>
           entry.disciplineId === id && entry.subtopicId
             ? { ...entry, subtopicId: undefined }
             : entry,
         )
-      : state.schedule;
-  return { ok: true, value: { ...state, disciplines, schedule } };
+      : cronograma.scheduleEntries;
+  return { ok: true, value: { ...cronograma, disciplines, scheduleEntries } };
 }
 
-export function removeDiscipline(state: AppState, id: string): DomainResult<AppState> {
-  if (!state.disciplines.some((discipline) => discipline.id === id)) {
+export function removeDiscipline(
+  cronograma: Cronograma,
+  id: string,
+): DomainResult<Cronograma> {
+  if (!cronograma.disciplines.some((discipline) => discipline.id === id)) {
     return { ok: false, error: 'Disciplina não encontrada.' };
   }
   return {
     ok: true,
     value: {
-      ...state,
-      disciplines: state.disciplines.filter((discipline) => discipline.id !== id),
-      schedule: state.schedule.filter((entry) => entry.disciplineId !== id),
-      goals: state.goals.filter((goal) => goal.disciplineId !== id),
-      // Registros são preservados como snapshots históricos.
-      records: state.records,
+      ...cronograma,
+      disciplines: cronograma.disciplines.filter((discipline) => discipline.id !== id),
+      scheduleEntries: cronograma.scheduleEntries.filter((entry) => entry.disciplineId !== id),
+      goals: cronograma.goals.filter((goal) => goal.disciplineId !== id),
+      // Sessões registradas são preservadas como snapshots históricos.
+      sessions: cronograma.sessions,
     },
   };
 }
 
 export function setSubtopicsEnabled(
-  state: AppState,
+  cronograma: Cronograma,
   disciplineId: string,
   enabled: boolean,
   now: number = Date.now(),
-): DomainResult<AppState> {
-  return updateDiscipline(state, disciplineId, { subtopicsEnabled: enabled }, now);
+): DomainResult<Cronograma> {
+  return updateDiscipline(cronograma, disciplineId, { subtopicsEnabled: enabled }, now);
 }
 
 export function addSubtopic(
-  state: AppState,
+  cronograma: Cronograma,
   disciplineId: string,
   name: string,
   now: number = Date.now(),
   id: string = createId('sub'),
-): DomainResult<AppState> {
-  const discipline = state.disciplines.find((item) => item.id === disciplineId);
+): DomainResult<Cronograma> {
+  const discipline = cronograma.disciplines.find((item) => item.id === disciplineId);
   if (!discipline) return { ok: false, error: 'Disciplina não encontrada.' };
   const error = validateSubtopicName(name, discipline);
   if (error) return { ok: false, error };
@@ -125,8 +171,8 @@ export function addSubtopic(
   return {
     ok: true,
     value: {
-      ...state,
-      disciplines: state.disciplines.map((item) =>
+      ...cronograma,
+      disciplines: cronograma.disciplines.map((item) =>
         item.id === disciplineId ? updated : item,
       ),
     },
@@ -134,13 +180,13 @@ export function addSubtopic(
 }
 
 export function updateSubtopic(
-  state: AppState,
+  cronograma: Cronograma,
   disciplineId: string,
   subtopicId: string,
   name: string,
   now: number = Date.now(),
-): DomainResult<AppState> {
-  const discipline = state.disciplines.find((item) => item.id === disciplineId);
+): DomainResult<Cronograma> {
+  const discipline = cronograma.disciplines.find((item) => item.id === disciplineId);
   if (!discipline) return { ok: false, error: 'Disciplina não encontrada.' };
   if (!discipline.subtopics.some((item) => item.id === subtopicId)) {
     return { ok: false, error: 'Subtópico não encontrado.' };
@@ -158,8 +204,8 @@ export function updateSubtopic(
   return {
     ok: true,
     value: {
-      ...state,
-      disciplines: state.disciplines.map((item) =>
+      ...cronograma,
+      disciplines: cronograma.disciplines.map((item) =>
         item.id === disciplineId ? updated : item,
       ),
     },
@@ -167,12 +213,12 @@ export function updateSubtopic(
 }
 
 export function removeSubtopic(
-  state: AppState,
+  cronograma: Cronograma,
   disciplineId: string,
   subtopicId: string,
   now: number = Date.now(),
-): DomainResult<AppState> {
-  const discipline = state.disciplines.find((item) => item.id === disciplineId);
+): DomainResult<Cronograma> {
+  const discipline = cronograma.disciplines.find((item) => item.id === disciplineId);
   if (!discipline) return { ok: false, error: 'Disciplina não encontrada.' };
   if (!discipline.subtopics.some((item) => item.id === subtopicId)) {
     return { ok: false, error: 'Subtópico não encontrado.' };
@@ -183,46 +229,69 @@ export function removeSubtopic(
     subtopics: discipline.subtopics.filter((item) => item.id !== subtopicId),
     updatedAt: now,
   };
+
+  // Cascata de metas: tira o subtópico do escopo; metas de subtópicos que
+  // ficarem vazias são removidas e metas de disciplina inteira permanecem.
+  const goals: Goal[] = [];
+  for (const goal of cronograma.goals) {
+    if (goal.disciplineId !== disciplineId) {
+      goals.push(goal);
+      continue;
+    }
+    if (!goal.subtopicIds || goal.subtopicIds.length === 0) {
+      goals.push(goal);
+      continue;
+    }
+    const remaining = goal.subtopicIds.filter((id) => id !== subtopicId);
+    if (remaining.length > 0) {
+      goals.push({ ...goal, subtopicIds: remaining });
+    }
+  }
+
   return {
     ok: true,
     value: {
-      ...state,
-      disciplines: state.disciplines.map((item) =>
+      ...cronograma,
+      disciplines: cronograma.disciplines.map((item) =>
         item.id === disciplineId ? updated : item,
       ),
-      schedule: state.schedule.map((entry) =>
+      scheduleEntries: cronograma.scheduleEntries.map((entry) =>
         entry.disciplineId === disciplineId && entry.subtopicId === subtopicId
           ? { ...entry, subtopicId: undefined }
           : entry,
       ),
-      // Registros mantêm o snapshot do subtópico removido.
-      records: state.records,
+      goals,
+      // Sessões mantêm o snapshot do subtópico removido.
+      sessions: cronograma.sessions,
     },
   };
 }
 
 export function addScheduleEntry(
-  state: AppState,
+  cronograma: Cronograma,
   draft: ScheduleDraft,
   id: string = createId('sched'),
-): DomainResult<AppState> {
-  const validation = validateScheduleEntry(draft, state);
+): DomainResult<Cronograma> {
+  const validation = validateScheduleEntry(draft, cronograma);
   if (!validation.valid || !validation.entry) {
     return { ok: false, error: validation.error ?? 'Entrada da grade inválida.' };
   }
   const entry: ScheduleEntry = { id, ...validation.entry };
-  return { ok: true, value: { ...state, schedule: [...state.schedule, entry] } };
+  return {
+    ok: true,
+    value: { ...cronograma, scheduleEntries: [...cronograma.scheduleEntries, entry] },
+  };
 }
 
 export function updateScheduleEntry(
-  state: AppState,
+  cronograma: Cronograma,
   id: string,
   draft: ScheduleDraft,
-): DomainResult<AppState> {
-  if (!state.schedule.some((entry) => entry.id === id)) {
+): DomainResult<Cronograma> {
+  if (!cronograma.scheduleEntries.some((entry) => entry.id === id)) {
     return { ok: false, error: 'Entrada da grade não encontrada.' };
   }
-  const validation = validateScheduleEntry(draft, state, id);
+  const validation = validateScheduleEntry(draft, cronograma, id);
   if (!validation.valid || !validation.entry) {
     return { ok: false, error: validation.error ?? 'Entrada da grade inválida.' };
   }
@@ -230,50 +299,95 @@ export function updateScheduleEntry(
   return {
     ok: true,
     value: {
-      ...state,
-      schedule: state.schedule.map((item) => (item.id === id ? entry : item)),
+      ...cronograma,
+      scheduleEntries: cronograma.scheduleEntries.map((item) =>
+        item.id === id ? entry : item,
+      ),
     },
   };
 }
 
-export function removeScheduleEntry(state: AppState, id: string): DomainResult<AppState> {
-  if (!state.schedule.some((entry) => entry.id === id)) {
+export function removeScheduleEntry(
+  cronograma: Cronograma,
+  id: string,
+): DomainResult<Cronograma> {
+  if (!cronograma.scheduleEntries.some((entry) => entry.id === id)) {
     return { ok: false, error: 'Entrada da grade não encontrada.' };
   }
   return {
     ok: true,
-    value: { ...state, schedule: state.schedule.filter((entry) => entry.id !== id) },
+    value: {
+      ...cronograma,
+      scheduleEntries: cronograma.scheduleEntries.filter((entry) => entry.id !== id),
+    },
   };
 }
 
+export interface SaveGoalInput extends GoalDraft, GoalScopeDraft {
+  disciplineId: string;
+  /** ID existente para edição; ausente cria uma nova meta (várias por disciplina). */
+  id?: string;
+}
+
 export function saveGoal(
-  state: AppState,
-  input: { disciplineId: string } & GoalDraft,
+  cronograma: Cronograma,
+  input: SaveGoalInput,
   id: string = createId('goal'),
-): DomainResult<AppState> {
-  const discipline = state.disciplines.find((item) => item.id === input.disciplineId);
+): DomainResult<Cronograma> {
+  const discipline = cronograma.disciplines.find((item) => item.id === input.disciplineId);
   if (!discipline) return { ok: false, error: 'Selecione uma disciplina.' };
+
+  if (input.id && !cronograma.goals.some((goal) => goal.id === input.id)) {
+    return { ok: false, error: 'Meta não encontrada.' };
+  }
 
   const validation = validateGoalInput(input);
   if (!validation.valid || !validation.goal) {
     return { ok: false, error: validation.error ?? 'Meta inválida.' };
   }
 
-  const existing = state.goals.find((goal) => goal.disciplineId === input.disciplineId);
+  const scopeValidation = validateGoalScope(discipline, input);
+  if (!scopeValidation.valid) {
+    return { ok: false, error: scopeValidation.error ?? 'Escopo da meta inválido.' };
+  }
+
   const goal: Goal = {
-    id: existing?.id ?? id,
+    id: input.id ?? id,
     disciplineId: input.disciplineId,
     ...validation.goal,
   };
-  const goals = existing
-    ? state.goals.map((item) => (item.id === existing.id ? goal : item))
-    : [...state.goals, goal];
-  return { ok: true, value: { ...state, goals } };
+  if (scopeValidation.subtopicIds && scopeValidation.subtopicIds.length > 0) {
+    goal.subtopicIds = scopeValidation.subtopicIds;
+  }
+
+  const goals = input.id
+    ? cronograma.goals.map((item) => (item.id === goal.id ? goal : item))
+    : [...cronograma.goals, goal];
+  return { ok: true, value: { ...cronograma, goals } };
 }
 
-export function removeGoal(state: AppState, goalId: string): DomainResult<AppState> {
-  if (!state.goals.some((goal) => goal.id === goalId)) {
+export function removeGoal(cronograma: Cronograma, goalId: string): DomainResult<Cronograma> {
+  if (!cronograma.goals.some((goal) => goal.id === goalId)) {
     return { ok: false, error: 'Meta não encontrada.' };
   }
-  return { ok: true, value: { ...state, goals: state.goals.filter((goal) => goal.id !== goalId) } };
+  return {
+    ok: true,
+    value: {
+      ...cronograma,
+      goals: cronograma.goals.filter((goal) => goal.id !== goalId),
+    },
+  };
+}
+
+/**
+ * Indica se é possível selecionar/criar o cronograma alvo sem interromper uma
+ * sessão ativa: só é permitido quando não há sessão ativa ou quando o alvo é o
+ * cronograma de origem da sessão.
+ */
+export function canSwitchCronograma(
+  state: Pick<AppState, 'activeSession'>,
+  targetId: string,
+): boolean {
+  if (!state.activeSession) return true;
+  return state.activeSession.cronogramaId === targetId;
 }

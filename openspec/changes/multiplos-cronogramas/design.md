@@ -2,7 +2,7 @@
 
 ## Context
 
-Ver `proposal.md` (Why) e as specs em `specs/`. O app entregue pelo change `cronograma` tem um único planejamento em `AppState`, três seções (Planejamento, Estudar, Registros), persistência em SQLite no navegador (WASM) versionada por `schemaVersion`, motor de timer baseado em timestamps e interface com os componentes/tokens do TailAdmin.
+Ver `proposal.md` (Why) e as specs em `specs/`. O app entregue pelo change `cronograma` tem um único planejamento em `AppState` — com sessões manuais multi-disciplina ou por dia da grade, subtópico opcional, registros por bloco de foco e várias metas por disciplina com escopo — três seções (Planejamento, Estudar, Registros), persistência em SQLite no navegador (WASM) versionada por `schemaVersion`, motor de timer baseado em timestamps e interface com os componentes/tokens do TailAdmin.
 
 Este design mantém as decisões já tomadas para stack (React + TypeScript + Vite + Tailwind v4), temas, timer, Docker e componentes, e estende apenas o modelo de estado, a navegação, os seletores e a persistência/migração (schema/migrations SQLite).
 
@@ -52,20 +52,22 @@ interface Cronograma {
 }
 
 interface SessionRecord {
-  // campos já existentes (disciplina, subtópico, snapshots, localDate, startedAt, endedAt, focusSeconds, status)
+  // um registro por bloco de foco (campos do change `cronograma`: sessionId, blockIndex,
+  // disciplina, subtópico opcional, snapshots de nomes, localDate, startedAt, endedAt,
+  // focusSeconds e status)
   cronogramaId: string;
   cronogramaName: string;
 }
 ```
 
-`ActiveSessionSnapshot` ganha `cronogramaId` e `cronogramaName`; o restante do snapshot do motor continua igual. `Discipline`, `ScheduleEntry`, `Goal` e `TimerPreset` não mudam de forma.
+`ActiveSessionSnapshot` ganha `cronogramaId` e `cronogramaName`; o restante do snapshot do motor (incluindo a lista de blocos e `breakSeconds`) continua como definido no change `cronograma`. `Discipline`, `ScheduleEntry` e `TimerPreset` não mudam de forma; `Goal` mantém o formato do change `cronograma` (`subtopicIds?`) e `SessionRecord` acrescenta apenas `cronogramaId`/`cronogramaName` aos campos por bloco.
 
 Alternativas descartadas:
 
 - **Coleções planas com `cronogramaId` em cada entidade**: facilita consultas globais, mas exige filtrar em todo lugar e permite referências cruzadas (entrada da grade de A apontando para disciplina de B). O aninhamento torna o escopo impossível de esquecer e espelha o conceito de contêiner.
 - **Um banco/namespace por cronograma**: obriga a descobrir/agrupar bancos, gravar em vários lugares por operação e tratar corrupção parcial. Um único banco SQLite local versionado (com tabelas por entidade e `cronogramaId`) já resolve gravação transacional, backup e migração.
 
-`Goal` continua sendo uma meta por disciplina dentro do array do cronograma; a unicidade agora é naturalmente local.
+O cronograma pode conter várias metas por disciplina no array `goals` — cada uma com escopo de disciplina inteira ou de subtópicos, conforme o change `cronograma` — e a unicidade de IDs e as referências de escopo passam a ser naturalmente locais ao cronograma.
 
 ### 2. Funções de domínio passam a receber o cronograma como escopo
 

@@ -1,7 +1,5 @@
 import {
-  useEffect,
   useId,
-  useRef,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type HTMLAttributes,
@@ -320,6 +318,14 @@ const alertTones = {
     'border-error-200 bg-error-50 text-error-700 dark:border-error-500/30 dark:bg-error-500/10 dark:text-error-300',
 } as const;
 
+export interface AlertProps
+  extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
+  tone?: keyof typeof alertTones;
+  title?: ReactNode;
+  onDismiss?: () => void;
+  live?: boolean;
+}
+
 /** Alerta inline com papel acessível e tom semântico. */
 export function Alert({
   tone = 'info',
@@ -328,18 +334,13 @@ export function Alert({
   onDismiss,
   className,
   live = true,
-}: {
-  tone?: keyof typeof alertTones;
-  title?: ReactNode;
-  children?: ReactNode;
-  onDismiss?: () => void;
-  className?: string;
-  live?: boolean;
-}) {
+  ...props
+}: AlertProps) {
   return (
     <div
       role={tone === 'error' || tone === 'warning' ? 'alert' : 'status'}
       aria-live={live ? 'polite' : undefined}
+      {...props}
       className={cn(
         'flex items-start gap-3 rounded-xl border px-4 py-3 text-sm',
         alertTones[tone],
@@ -361,87 +362,6 @@ export function Alert({
         </button>
       ) : null}
     </div>
-  );
-}
-
-export interface ModalProps {
-  open: boolean;
-  title: string;
-  children: ReactNode;
-  onClose: () => void;
-  footer?: ReactNode;
-}
-
-/** Modal de confirmação baseado em `<dialog>` nativo, com fallback para jsdom. */
-export function Modal({ open, title, children, onClose, footer }: ModalProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      if (!dialog.open) {
-        if (typeof dialog.showModal === 'function') {
-          try {
-            dialog.showModal();
-          } catch {
-            dialog.setAttribute('open', '');
-          }
-        } else {
-          dialog.setAttribute('open', '');
-        }
-      }
-    } else if (dialog.open) {
-      if (typeof dialog.close === 'function') {
-        try {
-          dialog.close();
-        } catch {
-          dialog.removeAttribute('open');
-        }
-      } else {
-        dialog.removeAttribute('open');
-      }
-    }
-  }, [open]);
-
-  if (!open) return null;
-
-  return (
-    <dialog
-      ref={dialogRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-50 m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-gray-200 bg-white p-0 text-gray-900 shadow-xl backdrop:bg-gray-900/50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
-    >
-      <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-5 py-4 dark:border-gray-700">
-        <h2 id={titleId} className="text-lg font-semibold">
-          {title}
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Fechar"
-          className="inline-flex size-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/10"
-        >
-          <XMarkIcon className="size-5" />
-        </button>
-      </div>
-      <div className="px-5 py-4 text-sm text-gray-600 dark:text-gray-300">{children}</div>
-      {footer ? (
-        <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 px-5 py-4 dark:border-gray-700">
-          {footer}
-        </div>
-      ) : null}
-    </dialog>
   );
 }
 

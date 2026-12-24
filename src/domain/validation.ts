@@ -107,9 +107,75 @@ export function validateTimerPreset(input: TimerPresetInput | TimerPreset): Time
   };
 }
 
+/** Valida o nome de um cronograma (obrigatório e único, ignorando caixa e espaços). */
+export function validateCronogramaName(
+  name: string,
+  cronogramas: Array<{ id: string; name: string }>,
+  excludeId?: string,
+): string | null {
+  if (normalizeName(name).length === 0) {
+    return 'Informe o nome do cronograma.';
+  }
+  const duplicated = cronogramas.some(
+    (cronograma) =>
+      cronograma.id !== excludeId && sameName(cronograma.name, name),
+  );
+  if (duplicated) {
+    return 'Já existe um cronograma com esse nome.';
+  }
+  return null;
+}
+
 export interface GoalDraft {
   targetMinutes?: number | null;
   deadline?: string | null;
+}
+
+export interface GoalScopeDraft {
+  /** Escopo escolhido no formulário: disciplina inteira ou subtópicos. */
+  scope?: 'all' | 'subtopics';
+  subtopicIds?: string[] | null;
+}
+
+export interface GoalScopeValidation {
+  valid: boolean;
+  error: string | null;
+  /** Ausente quando o escopo é a disciplina inteira. */
+  subtopicIds?: string[];
+}
+
+/**
+ * Valida o escopo da meta contra os subtópicos existentes da disciplina.
+ * Sem escopo ou com escopo de disciplina inteira, `subtopicIds` fica ausente.
+ */
+export function validateGoalScope(
+  discipline: Discipline,
+  draft: GoalScopeDraft = {},
+): GoalScopeValidation {
+  if (draft.scope === 'all') {
+    return { valid: true, error: null };
+  }
+  const rawIds = (draft.subtopicIds ?? []).filter(
+    (id): id is string => typeof id === 'string' && id.trim().length > 0,
+  );
+  if (rawIds.length === 0) {
+    if (draft.scope === 'subtopics') {
+      return {
+        valid: false,
+        error: 'Selecione ao menos um subtópico para o escopo da meta.',
+      };
+    }
+    return { valid: true, error: null };
+  }
+  const uniqueIds = Array.from(new Set(rawIds));
+  const available = new Set(discipline.subtopics.map((subtopic) => subtopic.id));
+  if (uniqueIds.some((id) => !available.has(id))) {
+    return {
+      valid: false,
+      error: 'Selecione apenas subtópicos existentes da disciplina escolhida.',
+    };
+  }
+  return { valid: true, error: null, subtopicIds: uniqueIds };
 }
 
 export interface ValidGoalFields {
@@ -189,12 +255,12 @@ export interface ScheduleValidation {
  */
 export function validateScheduleEntry(
   draft: ScheduleDraft,
-  state: { disciplines: Discipline[]; schedule: ScheduleEntry[] },
+  state: { disciplines: Discipline[]; scheduleEntries: ScheduleEntry[] },
   excludeId?: string,
 ): ScheduleValidation {
   const discipline = state.disciplines.find((item) => item.id === draft.disciplineId);
   if (!discipline) {
-    return { valid: false, error: 'Selecione uma disciplina.', entry: null };
+    return { valid: false, error: 'Selecione uma disciplina do cronograma.', entry: null };
   }
   if (
     typeof draft.dayOfWeek !== 'number' ||
@@ -232,18 +298,25 @@ export function validateScheduleEntry(
 
   let subtopicId: string | undefined;
   const hasSubtopics = discipline.subtopicsEnabled && discipline.subtopics.length > 0;
+  const requestedSubtopicId = draft.subtopicId ?? '';
   if (hasSubtopics) {
-    if (!draft.subtopicId) {
+    if (!requestedSubtopicId) {
       return { valid: false, error: 'Selecione um subtópico da disciplina.', entry: null };
     }
-    const subtopic = discipline.subtopics.find((item) => item.id === draft.subtopicId);
+    const subtopic = discipline.subtopics.find((item) => item.id === requestedSubtopicId);
+    if (!subtopic) {
+      return { valid: false, error: 'Selecione um subtópico válido da disciplina.', entry: null };
+    }
+    subtopicId = subtopic.id;
+  } else if (requestedSubtopicId) {
+    const subtopic = discipline.subtopics.find((item) => item.id === requestedSubtopicId);
     if (!subtopic) {
       return { valid: false, error: 'Selecione um subtópico válido da disciplina.', entry: null };
     }
     subtopicId = subtopic.id;
   }
 
-  const overlaps = state.schedule.some((other) => {
+  const overlaps = state.scheduleEntries.some((other) => {
     if (other.id === excludeId) return false;
     if (other.dayOfWeek !== draft.dayOfWeek) return false;
     return (

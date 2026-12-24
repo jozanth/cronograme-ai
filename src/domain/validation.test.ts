@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { AppState, Discipline } from './types';
-import { createInitialState } from './types';
+import type { Discipline } from './types';
 import {
+  validateCronogramaName,
   validateDisciplineName,
   validateGoalInput,
+  validateGoalScope,
   validateScheduleEntry,
   validateSubtopicName,
   validateTimerPreset,
@@ -20,10 +21,6 @@ function discipline(overrides: Partial<Discipline> = {}): Discipline {
     updatedAt: 1,
     ...overrides,
   };
-}
-
-function stateWith(disciplines: Discipline[]): AppState {
-  return { ...createInitialState(), disciplines };
 }
 
 describe('validadores de nomes', () => {
@@ -51,6 +48,16 @@ describe('validadores de nomes', () => {
     );
     expect(validateSubtopicName('Geometria', withSubtopics)).toBeNull();
     expect(validateSubtopicName('Álgebra', withSubtopics, 's1')).toBeNull();
+  });
+
+  it('valida nome de cronograma obrigatório e único sem diferenciar caixa', () => {
+    const existing = [{ id: 'c1', name: 'Faculdade' }];
+    expect(validateCronogramaName('  ', existing)).toBe('Informe o nome do cronograma.');
+    expect(validateCronogramaName(' faculdade ', existing)).toBe(
+      'Já existe um cronograma com esse nome.',
+    );
+    expect(validateCronogramaName('Faculdade', existing, 'c1')).toBeNull();
+    expect(validateCronogramaName('Concurso', existing)).toBeNull();
   });
 });
 
@@ -112,6 +119,51 @@ describe('validação de metas', () => {
   });
 });
 
+describe('validação do escopo de metas', () => {
+  const withSubtopics = discipline({
+    subtopicsEnabled: true,
+    subtopics: [
+      { id: 's1', name: 'Álgebra' },
+      { id: 's2', name: 'Geometria' },
+    ],
+  });
+
+  it('aceita disciplina inteira como escopo padrão', () => {
+    expect(validateGoalScope(withSubtopics)).toEqual({
+      valid: true,
+      error: null,
+    });
+    expect(validateGoalScope(withSubtopics, { scope: 'all' })).toEqual({
+      valid: true,
+      error: null,
+    });
+  });
+
+  it('aceita subtópicos existentes, removendo duplicatas', () => {
+    const result = validateGoalScope(withSubtopics, {
+      scope: 'subtopics',
+      subtopicIds: ['s1', 's2', 's1'],
+    });
+    expect(result).toEqual({
+      valid: true,
+      error: null,
+      subtopicIds: ['s1', 's2'],
+    });
+  });
+
+  it('rejeita escopo de subtópicos vazio ou com subtópico de outra disciplina', () => {
+    expect(
+      validateGoalScope(withSubtopics, { scope: 'subtopics', subtopicIds: [] }).error,
+    ).toBe('Selecione ao menos um subtópico para o escopo da meta.');
+    expect(
+      validateGoalScope(withSubtopics, { scope: 'subtopics', subtopicIds: ['nope'] }).error,
+    ).toBe('Selecione apenas subtópicos existentes da disciplina escolhida.');
+    expect(
+      validateGoalScope(withSubtopics, { scope: 'subtopics', subtopicIds: ['s1', 'nope'] }).valid,
+    ).toBe(false);
+  });
+});
+
 describe('validação da grade semanal', () => {
   const simple = discipline({ id: 'd1', name: 'Matemática' });
   const withSubtopics = discipline({
@@ -120,7 +172,10 @@ describe('validação da grade semanal', () => {
     subtopicsEnabled: true,
     subtopics: [{ id: 's1', name: 'Mecânica' }],
   });
-  const baseState = stateWith([simple, withSubtopics]);
+  const baseState = {
+    disciplines: [simple, withSubtopics],
+    scheduleEntries: [],
+  };
 
   it('aceita entrada válida', () => {
     const result = validateScheduleEntry(
@@ -150,7 +205,7 @@ describe('validação da grade semanal', () => {
   it('rejeita sobreposição no mesmo dia e aceita horários adjacentes', () => {
     const existing = {
       ...baseState,
-      schedule: [
+      scheduleEntries: [
         {
           id: 'e1',
           dayOfWeek: 1 as const,
@@ -222,7 +277,7 @@ describe('validação da grade semanal', () => {
         { dayOfWeek: 1, startMinutes: 480, endMinutes: 540, disciplineId: 'x' },
         baseState,
       ).error,
-    ).toBe('Selecione uma disciplina.');
+    ).toBe('Selecione uma disciplina do cronograma.');
     expect(
       validateScheduleEntry(
         { dayOfWeek: 1, startMinutes: null, endMinutes: 540, disciplineId: 'd1' },

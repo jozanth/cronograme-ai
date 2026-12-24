@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ConfirmDialog, SuccessDialog } from '../components/Dialog';
 import {
   Alert,
   Badge,
@@ -7,16 +8,25 @@ import {
   CardHeader,
   CheckboxInput,
   EmptyState,
-  Modal,
   ProgressBar,
   SelectInput,
   Tabs,
   TextInput,
   type TabItem,
 } from '../components/ui';
-import { BookOpenIcon, CalendarDaysIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/icons';
+import {
+  BookOpenIcon,
+  CalendarDaysIcon,
+  PencilIcon,
+  PlusIcon,
+  TrashIcon,
+} from '../components/icons';
 import { disciplineHasSubtopics } from '../domain/planning';
-import { getGoalProgress, goalStatusLabel, totalSecondsForDiscipline } from '../domain/records';
+import {
+  getGoalProgress,
+  goalScopeSeconds,
+  goalStatusLabel,
+} from '../domain/records';
 import {
   DAY_OF_WEEK_LABELS,
   dayOfWeekLabel,
@@ -30,8 +40,10 @@ import type { Discipline, Goal, ScheduleEntry, Subtopic } from '../domain/types'
 import {
   validateDisciplineName,
   validateGoalInput,
+  validateGoalScope,
   validateScheduleEntry,
   validateSubtopicName,
+  type GoalScopeDraft,
   type ScheduleDraft,
 } from '../domain/validation';
 import { useAppStore } from '../state/store';
@@ -46,6 +58,20 @@ const TABS: TabItem[] = [
 
 export function PlanejamentoScreen() {
   const [tab, setTab] = useState<PlanningTab>('disciplinas');
+  const { selectedCronograma } = useAppStore();
+
+  if (!selectedCronograma) {
+    return (
+      <Card className="p-6">
+        <EmptyState
+          icon={<CalendarDaysIcon className="size-6" />}
+          title="Nenhum cronograma selecionado"
+          description="Selecione ou crie um cronograma no Painel para acessar o planejamento."
+        />
+      </Card>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <Tabs
@@ -72,14 +98,24 @@ export function PlanejamentoScreen() {
   );
 }
 
+interface SuccessFeedback {
+  title: string;
+  message: ReactNode;
+}
+
 function DisciplinesTab() {
-  const { state, dispatch } = useAppStore();
+  const { selectedCronograma, dispatch } = useAppStore();
   const [name, setName] = useState('');
   const [subtopicsEnabled, setSubtopicsEnabled] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Discipline | null>(null);
+  const [success, setSuccess] = useState<SuccessFeedback | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const cronograma = selectedCronograma;
+  if (!cronograma) return null;
 
   const resetForm = () => {
     setName('');
@@ -100,7 +136,7 @@ function DisciplinesTab() {
     event.preventDefault();
     const validationError = validateDisciplineName(
       name,
-      state.disciplines,
+      cronograma.disciplines,
       editingId ?? undefined,
     );
     if (validationError) {
@@ -111,6 +147,7 @@ function DisciplinesTab() {
     if (editingId) {
       dispatch({
         type: 'discipline/update',
+        cronogramaId: cronograma.id,
         id: editingId,
         name,
         subtopicsEnabled,
@@ -120,6 +157,7 @@ function DisciplinesTab() {
     } else {
       dispatch({
         type: 'discipline/add',
+        cronogramaId: cronograma.id,
         name,
         subtopicsEnabled,
         now: Date.now(),
@@ -131,10 +169,24 @@ function DisciplinesTab() {
 
   const confirmRemove = () => {
     if (!pendingDelete) return;
-    dispatch({ type: 'discipline/remove', id: pendingDelete.id });
+    const removedName = pendingDelete.name;
+    dispatch({
+      type: 'discipline/remove',
+      cronogramaId: cronograma.id,
+      id: pendingDelete.id,
+    });
     if (editingId === pendingDelete.id) resetForm();
     setPendingDelete(null);
-    setNotice('Disciplina removida. Os registros históricos foram preservados.');
+    setSuccess({
+      title: 'Disciplina removida',
+      message: (
+        <p>
+          A disciplina <strong>{removedName}</strong> foi removida. Seus subtópicos,
+          horários na grade e metas foram excluídos, e os registros históricos foram
+          preservados.
+        </p>
+      ),
+    });
   };
 
   return (
@@ -172,88 +224,92 @@ function DisciplinesTab() {
         </form>
       </Card>
 
-      {state.disciplines.length === 0 ? (
-        <EmptyState
-          icon={<BookOpenIcon className="size-6" />}
-          title="Nenhuma disciplina cadastrada"
-          description="Cadastre sua primeira disciplina para montar a grade semanal, definir metas e usar o timer de estudos."
-        />
-      ) : (
-        <div className="space-y-4">
-          {state.disciplines.map((discipline) => (
-            <Card key={discipline.id} className="p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-base font-semibold text-gray-900 dark:text-white">
-                      {discipline.name}
-                    </h3>
-                    <Badge tone={discipline.subtopicsEnabled ? 'info' : 'neutral'}>
-                      {discipline.subtopicsEnabled ? 'Com subtópicos' : 'Sem subtópicos'}
-                    </Badge>
+      <div ref={listRef} tabIndex={-1} className="space-y-4 focus:outline-none">
+        {cronograma.disciplines.length === 0 ? (
+          <EmptyState
+            icon={<BookOpenIcon className="size-6" />}
+            title="Nenhuma disciplina cadastrada"
+            description="Cadastre sua primeira disciplina para montar a grade semanal, definir metas e usar o timer de estudos."
+          />
+        ) : (
+          <div className="space-y-4">
+            {cronograma.disciplines.map((discipline) => (
+              <Card key={discipline.id} className="p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+                        {discipline.name}
+                      </h3>
+                      <Badge tone={discipline.subtopicsEnabled ? 'info' : 'neutral'}>
+                        {discipline.subtopicsEnabled ? 'Com subtópicos' : 'Sem subtópicos'}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                      Timer padrão: {discipline.timerPreset.focusMinutes} min de foco ·{' '}
+                      {discipline.timerPreset.breakMinutes} min de intervalo ·{' '}
+                      {discipline.timerPreset.pauses}{' '}
+                      {discipline.timerPreset.pauses === 1 ? 'pausa' : 'pausas'}
+                    </p>
                   </div>
-                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                    Timer padrão: {discipline.timerPreset.focusMinutes} min de foco ·{' '}
-                    {discipline.timerPreset.breakMinutes} min de intervalo ·{' '}
-                    {discipline.timerPreset.pauses}{' '}
-                    {discipline.timerPreset.pauses === 1 ? 'pausa' : 'pausas'}
-                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      aria-label={`Editar disciplina ${discipline.name}`}
+                      onClick={() => startEdit(discipline)}
+                    >
+                      <PencilIcon className="size-4" />
+                      Editar
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      aria-label={`Remover disciplina ${discipline.name}`}
+                      onClick={() => setPendingDelete(discipline)}
+                    >
+                      <TrashIcon className="size-4" />
+                      Remover
+                    </Button>
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="secondary"
-                    aria-label={`Editar disciplina ${discipline.name}`}
-                    onClick={() => startEdit(discipline)}
-                  >
-                    <PencilIcon className="size-4" />
-                    Editar
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    aria-label={`Remover disciplina ${discipline.name}`}
-                    onClick={() => setPendingDelete(discipline)}
-                  >
-                    <TrashIcon className="size-4" />
-                    Remover
-                  </Button>
-                </div>
-              </div>
-              {discipline.subtopicsEnabled ? (
-                <SubtopicManager discipline={discipline} />
-              ) : null}
-            </Card>
-          ))}
-        </div>
-      )}
+                {discipline.subtopicsEnabled ? (
+                  <SubtopicManager discipline={discipline} />
+                ) : null}
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
 
-      <Modal
+      <ConfirmDialog
         open={pendingDelete !== null}
         title="Remover disciplina"
-        onClose={() => setPendingDelete(null)}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setPendingDelete(null)}>
-              Cancelar
-            </Button>
-            <Button variant="danger" onClick={confirmRemove}>
-              Remover disciplina
-            </Button>
-          </>
-        }
+        onConfirm={confirmRemove}
+        onCancel={() => setPendingDelete(null)}
+        returnFocusTo={() => listRef.current}
       >
         {pendingDelete ? (
           <p>
-            Remover a disciplina <strong>{pendingDelete.name}</strong>? Seus subtópicos, horários na
-            grade e meta serão excluídos. Os registros históricos serão preservados.
+            Remover a disciplina <strong>{pendingDelete.name}</strong>? Seus subtópicos,
+            horários na grade e metas serão excluídos. Os registros históricos serão
+            preservados.
           </p>
         ) : null}
-      </Modal>
+      </ConfirmDialog>
+
+      <SuccessDialog
+        open={success !== null}
+        title={success?.title ?? ''}
+        onClose={() => setSuccess(null)}
+        returnFocusTo={() => listRef.current}
+      >
+        {success?.message}
+      </SuccessDialog>
     </div>
   );
 }
 
 function SubtopicManager({ discipline }: { discipline: Discipline }) {
-  const { dispatch } = useAppStore();
+  const { selectedCronograma, dispatch } = useAppStore();
   const [newName, setNewName] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -261,6 +317,11 @@ function SubtopicManager({ discipline }: { discipline: Discipline }) {
   const [editError, setEditError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Subtopic | null>(null);
+  const [success, setSuccess] = useState<SuccessFeedback | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const cronograma = selectedCronograma;
+  if (!cronograma) return null;
 
   const handleAdd = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -269,7 +330,13 @@ function SubtopicManager({ discipline }: { discipline: Discipline }) {
       setAddError(error);
       return;
     }
-    dispatch({ type: 'subtopic/add', disciplineId: discipline.id, name: newName, now: Date.now() });
+    dispatch({
+      type: 'subtopic/add',
+      cronogramaId: cronograma.id,
+      disciplineId: discipline.id,
+      name: newName,
+      now: Date.now(),
+    });
     setNewName('');
     setAddError(null);
     setNotice('Subtópico adicionado.');
@@ -291,6 +358,7 @@ function SubtopicManager({ discipline }: { discipline: Discipline }) {
     }
     dispatch({
       type: 'subtopic/update',
+      cronogramaId: cronograma.id,
       disciplineId: discipline.id,
       subtopicId: subtopic.id,
       name: editName,
@@ -303,14 +371,25 @@ function SubtopicManager({ discipline }: { discipline: Discipline }) {
 
   const confirmRemove = () => {
     if (!pendingDelete) return;
+    const removedName = pendingDelete.name;
     dispatch({
       type: 'subtopic/remove',
+      cronogramaId: cronograma.id,
       disciplineId: discipline.id,
       subtopicId: pendingDelete.id,
       now: Date.now(),
     });
     setPendingDelete(null);
-    setNotice('Subtópico removido. Os registros históricos foram preservados.');
+    setSuccess({
+      title: 'Subtópico removido',
+      message: (
+        <p>
+          O subtópico <strong>{removedName}</strong> de {discipline.name} foi removido.
+          Metas que ficaram sem subtópicos foram excluídas e os registros históricos
+          foram preservados.
+        </p>
+      ),
+    });
   };
 
   return (
@@ -319,67 +398,71 @@ function SubtopicManager({ discipline }: { discipline: Discipline }) {
       className="mt-4 border-t border-gray-200 pt-4 dark:border-gray-700"
     >
       <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Subtópicos</h4>
-      {discipline.subtopics.length === 0 ? (
-        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-          Nenhum subtópico cadastrado ainda.
-        </p>
-      ) : (
-        <ul className="mt-3 space-y-2">
-          {discipline.subtopics.map((subtopic) => (
-            <li
-              key={subtopic.id}
-              className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-700"
-            >
-              {editingId === subtopic.id ? (
-                <form
-                  onSubmit={(event) => handleEdit(event, subtopic)}
-                  className="flex flex-1 flex-wrap items-end gap-2"
-                  noValidate
-                >
-                  <TextInput
-                    label={`Editar subtópico ${subtopic.name}`}
-                    id={`subtopic-edit-${subtopic.id}`}
-                    value={editName}
-                    onChange={(event) => setEditName(event.target.value)}
-                    error={editError}
-                    containerClassName="min-w-48 flex-1"
-                  />
-                  <Button type="submit">Salvar subtópico</Button>
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      setEditingId(null);
-                      setEditError(null);
-                    }}
+      <div ref={listRef} tabIndex={-1} className="focus:outline-none">
+        {discipline.subtopics.length === 0 ? (
+          <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+            Nenhum subtópico cadastrado ainda.
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {discipline.subtopics.map((subtopic) => (
+              <li
+                key={subtopic.id}
+                className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-700"
+              >
+                {editingId === subtopic.id ? (
+                  <form
+                    onSubmit={(event) => handleEdit(event, subtopic)}
+                    className="flex flex-1 flex-wrap items-end gap-2"
+                    noValidate
                   >
-                    Cancelar
-                  </Button>
-                </form>
-              ) : (
-                <>
-                  <span className="flex-1 text-gray-900 dark:text-gray-100">{subtopic.name}</span>
-                  <Button
-                    variant="secondary"
-                    aria-label={`Editar subtópico ${subtopic.name}`}
-                    onClick={() => startEdit(subtopic)}
-                  >
-                    <PencilIcon className="size-4" />
-                    Editar
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    aria-label={`Remover subtópico ${subtopic.name}`}
-                    onClick={() => setPendingDelete(subtopic)}
-                  >
-                    <TrashIcon className="size-4" />
-                    Remover
-                  </Button>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+                    <TextInput
+                      label={`Editar subtópico ${subtopic.name}`}
+                      id={`subtopic-edit-${subtopic.id}`}
+                      value={editName}
+                      onChange={(event) => setEditName(event.target.value)}
+                      error={editError}
+                      containerClassName="min-w-48 flex-1"
+                    />
+                    <Button type="submit">Salvar subtópico</Button>
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setEditingId(null);
+                        setEditError(null);
+                      }}
+                    >
+                      Cancelar
+                    </Button>
+                  </form>
+                ) : (
+                  <>
+                    <span className="flex-1 text-gray-900 dark:text-gray-100">
+                      {subtopic.name}
+                    </span>
+                    <Button
+                      variant="secondary"
+                      aria-label={`Editar subtópico ${subtopic.name}`}
+                      onClick={() => startEdit(subtopic)}
+                    >
+                      <PencilIcon className="size-4" />
+                      Editar
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      aria-label={`Remover subtópico ${subtopic.name}`}
+                      onClick={() => setPendingDelete(subtopic)}
+                    >
+                      <TrashIcon className="size-4" />
+                      Remover
+                    </Button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <form onSubmit={handleAdd} className="mt-4 flex flex-wrap items-end gap-2" noValidate>
         <TextInput
@@ -402,39 +485,41 @@ function SubtopicManager({ discipline }: { discipline: Discipline }) {
         </Alert>
       ) : null}
 
-      <Modal
+      <ConfirmDialog
         open={pendingDelete !== null}
         title="Remover subtópico"
-        onClose={() => setPendingDelete(null)}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setPendingDelete(null)}>
-              Cancelar
-            </Button>
-            <Button variant="danger" onClick={confirmRemove}>
-              Remover subtópico
-            </Button>
-          </>
-        }
+        onConfirm={confirmRemove}
+        onCancel={() => setPendingDelete(null)}
+        returnFocusTo={() => listRef.current}
       >
         {pendingDelete ? (
           <p>
-            Remover o subtópico <strong>{pendingDelete.name}</strong> de {discipline.name}? Os
-            registros históricos serão preservados.
+            Remover o subtópico <strong>{pendingDelete.name}</strong> de {discipline.name}?
+            Ele será retirado do escopo das metas; metas de subtópicos que ficarem sem
+            subtópicos serão excluídas. Os registros históricos serão preservados.
           </p>
         ) : null}
-      </Modal>
+      </ConfirmDialog>
+
+      <SuccessDialog
+        open={success !== null}
+        title={success?.title ?? ''}
+        onClose={() => setSuccess(null)}
+        returnFocusTo={() => listRef.current}
+      >
+        {success?.message}
+      </SuccessDialog>
     </section>
   );
 }
 
-const DAY_OPTIONS = (Object.keys(DAY_OF_WEEK_LABELS) as unknown as string[]).map((value) => ({
-  value,
-  label: dayOfWeekLabel(Number(value)),
+const DAY_OPTIONS = DAY_OF_WEEK_LABELS.map((label, value) => ({
+  value: String(value),
+  label,
 }));
 
 function ScheduleTab() {
-  const { state, dispatch } = useAppStore();
+  const { selectedCronograma, dispatch } = useAppStore();
   const [dayOfWeek, setDayOfWeek] = useState('1');
   const [startTime, setStartTime] = useState('08:00');
   const [endTime, setEndTime] = useState('09:00');
@@ -444,13 +529,18 @@ function ScheduleTab() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ScheduleEntry | null>(null);
+  const [success, setSuccess] = useState<SuccessFeedback | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
-  const selectedDiscipline = state.disciplines.find((item) => item.id === disciplineId);
+  const cronograma = selectedCronograma;
+  if (!cronograma) return null;
+
+  const selectedDiscipline = cronograma.disciplines.find((item) => item.id === disciplineId);
   const showSubtopic = selectedDiscipline ? disciplineHasSubtopics(selectedDiscipline) : false;
 
   const disciplineOptions = [
     { value: '', label: 'Selecione uma disciplina' },
-    ...state.disciplines.map((item) => ({ value: item.id, label: item.name })),
+    ...cronograma.disciplines.map((item) => ({ value: item.id, label: item.name })),
   ];
   const subtopicOptions = [
     { value: '', label: 'Selecione um subtópico' },
@@ -490,17 +580,26 @@ function ScheduleTab() {
       disciplineId,
       subtopicId: subtopicId || undefined,
     };
-    const validation = validateScheduleEntry(draft, state, editingId ?? undefined);
+    const validation = validateScheduleEntry(
+      draft,
+      cronograma,
+      editingId ?? undefined,
+    );
     if (!validation.valid || !validation.entry) {
       setError(validation.error ?? 'Entrada da grade inválida.');
       setNotice(null);
       return;
     }
     if (editingId) {
-      dispatch({ type: 'schedule/update', id: editingId, draft });
+      dispatch({
+        type: 'schedule/update',
+        cronogramaId: cronograma.id,
+        id: editingId,
+        draft,
+      });
       setNotice('Horário atualizado.');
     } else {
-      dispatch({ type: 'schedule/add', draft });
+      dispatch({ type: 'schedule/add', cronogramaId: cronograma.id, draft });
       setNotice('Horário adicionado à grade.');
     }
     resetForm();
@@ -508,20 +607,41 @@ function ScheduleTab() {
 
   const confirmRemove = () => {
     if (!pendingDelete) return;
-    dispatch({ type: 'schedule/remove', id: pendingDelete.id });
-    if (editingId === pendingDelete.id) resetForm();
+    const removed = pendingDelete;
+    const discipline = cronograma.disciplines.find(
+      (item) => item.id === removed.disciplineId,
+    );
+    dispatch({
+      type: 'schedule/remove',
+      cronogramaId: cronograma.id,
+      id: removed.id,
+    });
+    if (editingId === removed.id) resetForm();
     setPendingDelete(null);
-    setNotice('Horário removido da grade.');
+    setSuccess({
+      title: 'Horário removido',
+      message: (
+        <p>
+          O horário de {dayOfWeekLabel(removed.dayOfWeek)} das{' '}
+          {formatMinutesAsTime(removed.startMinutes)} às{' '}
+          {formatMinutesAsTime(removed.endMinutes)} (
+          {discipline?.name ?? 'disciplina'}) foi removido da grade semanal.
+        </p>
+      ),
+    });
   };
 
-  const findDiscipline = (id: string) => state.disciplines.find((item) => item.id === id);
+  const findDiscipline = (id: string) =>
+    cronograma.disciplines.find((item) => item.id === id);
   const findSubtopic = (entry: ScheduleEntry) => {
     const discipline = findDiscipline(entry.disciplineId);
     if (!discipline || !entry.subtopicId) return undefined;
     return discipline.subtopics.find((item) => item.id === entry.subtopicId);
   };
 
-  const pendingDiscipline = pendingDelete ? findDiscipline(pendingDelete.disciplineId) : undefined;
+  const pendingDiscipline = pendingDelete
+    ? findDiscipline(pendingDelete.disciplineId)
+    : undefined;
 
   return (
     <div className="space-y-6">
@@ -587,8 +707,12 @@ function ScheduleTab() {
 
       <Card>
         <CardHeader title="Grade semanal" />
-        <div className="p-5">
-          {state.schedule.length === 0 ? (
+        <div
+          ref={listRef}
+          tabIndex={-1}
+          className="p-5 focus:outline-none"
+        >
+          {cronograma.scheduleEntries.length === 0 ? (
             <EmptyState
               icon={<CalendarDaysIcon className="size-6" />}
               title="Grade semanal vazia"
@@ -597,7 +721,7 @@ function ScheduleTab() {
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-7">
               {[0, 1, 2, 3, 4, 5, 6].map((day) => {
-                const entries = state.schedule
+                const entries = cronograma.scheduleEntries
                   .filter((entry) => entry.dayOfWeek === day)
                   .sort((a, b) => a.startMinutes - b.startMinutes);
                 return (
@@ -630,7 +754,9 @@ function ScheduleTab() {
                                 {disciplineName}
                               </p>
                               {subtopic ? (
-                                <p className="text-gray-500 dark:text-gray-400">{subtopic.name}</p>
+                                <p className="text-gray-500 dark:text-gray-400">
+                                  {subtopic.name}
+                                </p>
                               ) : null}
                               <div className="mt-2 flex flex-wrap gap-1.5">
                                 <Button
@@ -663,51 +789,82 @@ function ScheduleTab() {
         </div>
       </Card>
 
-      <Modal
+      <ConfirmDialog
         open={pendingDelete !== null}
         title="Remover horário da grade"
-        onClose={() => setPendingDelete(null)}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setPendingDelete(null)}>
-              Cancelar
-            </Button>
-            <Button variant="danger" onClick={confirmRemove}>
-              Remover horário
-            </Button>
-          </>
-        }
+        onConfirm={confirmRemove}
+        onCancel={() => setPendingDelete(null)}
+        returnFocusTo={() => listRef.current}
       >
         {pendingDelete ? (
           <p>
             Remover o horário de {dayOfWeekLabel(pendingDelete.dayOfWeek)} das{' '}
             {formatMinutesAsTime(pendingDelete.startMinutes)} às{' '}
-            {formatMinutesAsTime(pendingDelete.endMinutes)} ({pendingDiscipline?.name ?? 'disciplina'})?
+            {formatMinutesAsTime(pendingDelete.endMinutes)} (
+            {pendingDiscipline?.name ?? 'disciplina'})? Os registros históricos serão
+            preservados.
           </p>
         ) : null}
-      </Modal>
+      </ConfirmDialog>
+
+      <SuccessDialog
+        open={success !== null}
+        title={success?.title ?? ''}
+        onClose={() => setSuccess(null)}
+        returnFocusTo={() => listRef.current}
+      >
+        {success?.message}
+      </SuccessDialog>
     </div>
   );
 }
 
+function goalScopeLabel(goal: Goal, discipline: Discipline | undefined): string {
+  if (!goal.subtopicIds || goal.subtopicIds.length === 0) {
+    return 'Disciplina inteira';
+  }
+  return goal.subtopicIds
+    .map(
+      (id) =>
+        discipline?.subtopics.find((subtopic) => subtopic.id === id)?.name ??
+        'Subtópico removido',
+    )
+    .join(', ');
+}
+
 function GoalsTab() {
-  const { state, dispatch } = useAppStore();
+  const { selectedCronograma, dispatch } = useAppStore();
   const [disciplineId, setDisciplineId] = useState('');
+  const [scope, setScope] = useState<GoalScopeDraft['scope']>('all');
+  const [selectedSubtopicIds, setSelectedSubtopicIds] = useState<string[]>([]);
   const [hours, setHours] = useState('');
   const [deadline, setDeadline] = useState('');
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Goal | null>(null);
+  const [success, setSuccess] = useState<SuccessFeedback | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const cronograma = selectedCronograma;
+  if (!cronograma) return null;
 
   const today = localDate();
   const disciplineOptions = [
     { value: '', label: 'Selecione uma disciplina' },
-    ...state.disciplines.map((item) => ({ value: item.id, label: item.name })),
+    ...cronograma.disciplines.map((item) => ({ value: item.id, label: item.name })),
   ];
+  const selectedDiscipline = cronograma.disciplines.find(
+    (item) => item.id === disciplineId,
+  );
+  const showScope = selectedDiscipline
+    ? disciplineHasSubtopics(selectedDiscipline)
+    : false;
 
   const resetForm = () => {
     setDisciplineId('');
+    setScope('all');
+    setSelectedSubtopicIds([]);
     setHours('');
     setDeadline('');
     setEditingGoal(null);
@@ -717,6 +874,9 @@ function GoalsTab() {
   const startEdit = (goal: Goal) => {
     setEditingGoal(goal);
     setDisciplineId(goal.disciplineId);
+    const hasScope = Array.isArray(goal.subtopicIds) && goal.subtopicIds.length > 0;
+    setScope(hasScope ? 'subtopics' : 'all');
+    setSelectedSubtopicIds(goal.subtopicIds ?? []);
     setHours(goal.targetMinutes ? String(goal.targetMinutes / 60) : '');
     setDeadline(goal.deadline ?? '');
     setError(null);
@@ -725,7 +885,7 @@ function GoalsTab() {
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!disciplineId) {
+    if (!selectedDiscipline) {
       setError('Selecione uma disciplina.');
       setNotice(null);
       return;
@@ -756,11 +916,28 @@ function GoalsTab() {
       setNotice(null);
       return;
     }
+
+    const effectiveScope: 'all' | 'subtopics' =
+      showScope && scope === 'subtopics' ? 'subtopics' : 'all';
+    const scopeDraft: GoalScopeDraft =
+      effectiveScope === 'subtopics'
+        ? { scope: 'subtopics', subtopicIds: selectedSubtopicIds }
+        : { scope: 'all' };
+    const scopeValidation = validateGoalScope(selectedDiscipline, scopeDraft);
+    if (!scopeValidation.valid) {
+      setError(scopeValidation.error ?? 'Escopo da meta inválido.');
+      setNotice(null);
+      return;
+    }
+
     dispatch({
       type: 'goal/save',
-      disciplineId,
+      cronogramaId: cronograma.id,
+      disciplineId: selectedDiscipline.id,
       targetMinutes: validation.goal.targetMinutes,
       deadline: validation.goal.deadline,
+      scope: effectiveScope,
+      subtopicIds: scopeValidation.subtopicIds,
       id: editingGoal?.id,
     });
     setNotice(editingGoal ? 'Meta atualizada.' : 'Meta salva.');
@@ -769,15 +946,37 @@ function GoalsTab() {
 
   const confirmRemove = () => {
     if (!pendingDelete) return;
-    dispatch({ type: 'goal/remove', goalId: pendingDelete.id });
-    if (editingGoal?.id === pendingDelete.id) resetForm();
+    const removed = pendingDelete;
+    const discipline = cronograma.disciplines.find(
+      (item) => item.id === removed.disciplineId,
+    );
+    const name = discipline?.name ?? 'Disciplina removida';
+    const scopeLabel = goalScopeLabel(removed, discipline);
+    dispatch({
+      type: 'goal/remove',
+      cronogramaId: cronograma.id,
+      goalId: removed.id,
+    });
+    if (editingGoal?.id === removed.id) resetForm();
     setPendingDelete(null);
-    setNotice('Meta removida.');
+    setSuccess({
+      title: 'Meta removida',
+      message: (
+        <p>
+          A meta de {name} ({scopeLabel}) foi removida. O progresso acumulado da
+          disciplina foi mantido.
+        </p>
+      ),
+    });
   };
 
   const pendingDiscipline = pendingDelete
-    ? state.disciplines.find((item) => item.id === pendingDelete.disciplineId)
+    ? cronograma.disciplines.find((item) => item.id === pendingDelete.disciplineId)
     : undefined;
+  const pendingName = pendingDiscipline?.name ?? 'Disciplina removida';
+  const pendingScopeLabel = pendingDelete
+    ? goalScopeLabel(pendingDelete, pendingDiscipline)
+    : '';
 
   return (
     <div className="space-y-6">
@@ -789,7 +988,12 @@ function GoalsTab() {
               label="Disciplina"
               id="goal-discipline"
               value={disciplineId}
-              onChange={(event) => setDisciplineId(event.target.value)}
+              onChange={(event) => {
+                setDisciplineId(event.target.value);
+                setScope('all');
+                setSelectedSubtopicIds([]);
+                setError(null);
+              }}
               options={disciplineOptions}
               disabled={editingGoal !== null}
             />
@@ -814,6 +1018,58 @@ function GoalsTab() {
               hint="Opcional se houver carga horária."
             />
           </div>
+
+          {showScope && selectedDiscipline ? (
+            <fieldset className="space-y-2 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+              <legend className="px-1 text-sm font-semibold text-gray-900 dark:text-gray-100">
+                Escopo da meta
+              </legend>
+              <div className="flex flex-wrap gap-4">
+                <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                  <input
+                    type="radio"
+                    name="goal-scope"
+                    value="all"
+                    checked={scope !== 'subtopics'}
+                    onChange={() => setScope('all')}
+                    className="size-4 accent-brand-500"
+                  />
+                  Disciplina inteira
+                </label>
+                <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                  <input
+                    type="radio"
+                    name="goal-scope"
+                    value="subtopics"
+                    checked={scope === 'subtopics'}
+                    onChange={() => setScope('subtopics')}
+                    className="size-4 accent-brand-500"
+                  />
+                  Subtópicos
+                </label>
+              </div>
+              {scope === 'subtopics' ? (
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {selectedDiscipline.subtopics.map((subtopic) => (
+                    <CheckboxInput
+                      key={subtopic.id}
+                      label={subtopic.name}
+                      checked={selectedSubtopicIds.includes(subtopic.id)}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setSelectedSubtopicIds((previous) =>
+                          checked
+                            ? Array.from(new Set([...previous, subtopic.id]))
+                            : previous.filter((id) => id !== subtopic.id),
+                        );
+                      }}
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </fieldset>
+          ) : null}
+
           {error ? <Alert tone="error">{error}</Alert> : null}
           <div className="flex flex-wrap gap-2">
             <Button type="submit">{editingGoal ? 'Salvar meta' : 'Adicionar meta'}</Button>
@@ -827,111 +1083,128 @@ function GoalsTab() {
         </form>
       </Card>
 
-      {state.goals.length === 0 ? (
-        <EmptyState
-          icon={<BookOpenIcon className="size-6" />}
-          title="Nenhuma meta definida"
-          description="Defina uma carga horária e/ou um prazo para acompanhar seu progresso de estudos."
-        />
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {state.goals.map((goal) => {
-            const discipline = state.disciplines.find((item) => item.id === goal.disciplineId);
-            const name = discipline?.name ?? 'Disciplina removida';
-            const totalSeconds = totalSecondsForDiscipline(state, goal.disciplineId);
-            const progress = getGoalProgress(goal, totalSeconds, today);
-            const badgeTone =
-              progress.status === 'atingida'
-                ? 'success'
-                : progress.status === 'vencida'
-                  ? 'warning'
-                  : progress.status === 'em-andamento'
-                    ? 'info'
-                    : 'neutral';
-            return (
-              <Card key={goal.id} className="p-5">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-base font-semibold text-gray-900 dark:text-white">{name}</h3>
-                    {goal.deadline ? (
+      <div ref={listRef} tabIndex={-1} className="focus:outline-none">
+        {cronograma.goals.length === 0 ? (
+          <EmptyState
+            icon={<BookOpenIcon className="size-6" />}
+            title="Nenhuma meta definida"
+            description="Defina uma carga horária e/ou um prazo para acompanhar seu progresso de estudos."
+          />
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {cronograma.goals.map((goal) => {
+              const discipline = cronograma.disciplines.find(
+                (item) => item.id === goal.disciplineId,
+              );
+              const name = discipline?.name ?? 'Disciplina removida';
+              const scopeLabel = goalScopeLabel(goal, discipline);
+              const totalSeconds = goalScopeSeconds(goal, cronograma.sessions);
+              const progress = getGoalProgress(goal, totalSeconds, today);
+              const badgeTone =
+                progress.status === 'atingida'
+                  ? 'success'
+                  : progress.status === 'vencida'
+                    ? 'warning'
+                    : progress.status === 'em-andamento'
+                      ? 'info'
+                      : 'neutral';
+              return (
+                <Card key={goal.id} data-testid={`goal-card-${goal.id}`} className="p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+                        {name}
+                      </h3>
                       <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                        Prazo: {formatLocalDate(goal.deadline)}
+                        Escopo: {scopeLabel}
                       </p>
-                    ) : null}
-                  </div>
-                  <Badge tone={badgeTone}>{goalStatusLabel(progress.status)}</Badge>
-                </div>
-
-                {progress.targetSeconds !== null ? (
-                  <div className="mt-4 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600 dark:text-gray-300">
-                      <span className="tabular-nums">
-                        {formatDuration(progress.totalSeconds)} de{' '}
-                        {formatDuration(progress.targetSeconds)}
-                      </span>
-                      <span className="tabular-nums text-gray-500 dark:text-gray-400">
-                        {Math.round(progress.percent)}%
-                      </span>
+                      {goal.targetMinutes ? (
+                        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                          Carga horária alvo:{' '}
+                          {formatDuration(goal.targetMinutes * 60)}
+                        </p>
+                      ) : null}
+                      {goal.deadline ? (
+                        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                          Prazo: {formatLocalDate(goal.deadline)}
+                        </p>
+                      ) : null}
                     </div>
-                    <ProgressBar
-                      value={Math.min(progress.totalSeconds, progress.targetSeconds)}
-                      max={progress.targetSeconds}
-                      label={`Progresso da meta de ${name}`}
-                      tone={progress.achieved ? 'success' : 'brand'}
-                    />
+                    <Badge tone={badgeTone}>{goalStatusLabel(progress.status)}</Badge>
                   </div>
-                ) : (
-                  <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
-                    Meta somente com prazo, sem carga horária alvo.
-                  </p>
-                )}
 
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Button
-                    variant="secondary"
-                    aria-label={`Editar meta de ${name}`}
-                    onClick={() => startEdit(goal)}
-                  >
-                    <PencilIcon className="size-4" />
-                    Editar
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    aria-label={`Remover meta de ${name}`}
-                    onClick={() => setPendingDelete(goal)}
-                  >
-                    <TrashIcon className="size-4" />
-                    Remover
-                  </Button>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+                  {progress.targetSeconds !== null ? (
+                    <div className="mt-4 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600 dark:text-gray-300">
+                        <span className="tabular-nums">
+                          {formatDuration(progress.totalSeconds)} de{' '}
+                          {formatDuration(progress.targetSeconds)}
+                        </span>
+                        <span className="tabular-nums text-gray-500 dark:text-gray-400">
+                          {Math.round(progress.percent)}%
+                        </span>
+                      </div>
+                      <ProgressBar
+                        value={Math.min(progress.totalSeconds, progress.targetSeconds)}
+                        max={progress.targetSeconds}
+                        label={`Progresso da meta de ${name} (${scopeLabel})`}
+                        tone={progress.achieved ? 'success' : 'brand'}
+                      />
+                    </div>
+                  ) : (
+                    <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
+                      Meta somente com prazo, sem carga horária alvo.
+                    </p>
+                  )}
 
-      <Modal
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      aria-label={`Editar meta de ${name} (${scopeLabel})`}
+                      onClick={() => startEdit(goal)}
+                    >
+                      <PencilIcon className="size-4" />
+                      Editar
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      aria-label={`Remover meta de ${name} (${scopeLabel})`}
+                      onClick={() => setPendingDelete(goal)}
+                    >
+                      <TrashIcon className="size-4" />
+                      Remover
+                    </Button>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <ConfirmDialog
         open={pendingDelete !== null}
         title="Remover meta"
-        onClose={() => setPendingDelete(null)}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setPendingDelete(null)}>
-              Cancelar
-            </Button>
-            <Button variant="danger" onClick={confirmRemove}>
-              Remover meta
-            </Button>
-          </>
-        }
+        onConfirm={confirmRemove}
+        onCancel={() => setPendingDelete(null)}
+        returnFocusTo={() => listRef.current}
       >
         {pendingDelete ? (
           <p>
-            Remover a meta de <strong>{pendingDiscipline?.name ?? 'disciplina'}</strong>? O
+            Remover a meta de <strong>{pendingName}</strong> ({pendingScopeLabel})? O
             progresso acumulado da disciplina será mantido.
           </p>
         ) : null}
-      </Modal>
+      </ConfirmDialog>
+
+      <SuccessDialog
+        open={success !== null}
+        title={success?.title ?? ''}
+        onClose={() => setSuccess(null)}
+        returnFocusTo={() => listRef.current}
+      >
+        {success?.message}
+      </SuccessDialog>
     </div>
   );
 }

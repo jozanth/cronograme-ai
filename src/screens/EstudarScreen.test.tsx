@@ -1,46 +1,44 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../App';
 import { resetAlarm } from '../alarm';
-import { STATE_STORAGE_KEY } from '../domain/storage';
-import { createInitialState, type AppState, type Discipline, type TimerPreset } from '../domain/types';
+import { loadState } from '../domain/storage';
 import { AppStoreProvider } from '../state/store';
+import {
+  makeCronograma,
+  makeDiscipline,
+  makeScheduleEntry,
+  makeState,
+  makeSubtopic,
+  seedState,
+} from '../test/fixtures';
+import { ScreenBoot } from '../test/screenHarness';
 import { EstudarScreen } from './EstudarScreen';
 
 const START = new Date(2026, 11, 22, 10, 0, 0).getTime();
 
-function makeDiscipline(
-  id: string,
-  name: string,
-  preset: TimerPreset,
-  options: { withSubtopic?: boolean } = {},
-): Discipline {
-  return {
-    id,
-    name,
-    subtopicsEnabled: options.withSubtopic ?? false,
-    subtopics: options.withSubtopic ? [{ id: `${id}-sub`, name: 'Álgebra' }] : [],
-    timerPreset: preset,
-    createdAt: 1,
-    updatedAt: 1,
-  };
+function makeCronogramaFaculdade(
+  overrides: Parameters<typeof makeCronograma>[2] = {},
+) {
+  return makeCronograma('c1', 'Faculdade', overrides);
 }
 
-function seed(disciplines: Discipline[]) {
-  const state: AppState = { ...createInitialState(), disciplines };
-  window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(state));
-}
-
-function readStoredState(): AppState {
-  return JSON.parse(window.localStorage.getItem(STATE_STORAGE_KEY) ?? '{}') as AppState;
-}
-
-function renderScreen(onNavigate?: (section: string) => void) {
+function renderScreen(cronogramaId = 'c1') {
   return render(
     <AppStoreProvider>
-      <EstudarScreen onNavigate={onNavigate} />
+      <ScreenBoot cronogramaId={cronogramaId} view="estudar">
+        <EstudarScreen />
+      </ScreenBoot>
     </AppStoreProvider>,
   );
+}
+
+function getPreviewItems(): HTMLElement[] {
+  const heading = screen.getByText(/Prévia dos blocos/);
+  const container = heading.parentElement;
+  if (!container) throw new Error('Prévia não encontrada');
+  return within(container).getAllByRole('listitem');
 }
 
 beforeEach(() => {
@@ -54,97 +52,342 @@ afterEach(() => {
 });
 
 describe('Tela Estudar', () => {
-  it('exibe o último preset de cada disciplina e valores padrão sem uso anterior', async () => {
+  it('carrega o preset da primeira disciplina selecionada e exibe subtópico opcional', async () => {
     vi.useRealTimers();
     const user = userEvent.setup();
-    seed([
-      makeDiscipline(
-        'd1',
-        'Matemática',
-        { focusMinutes: 30, breakMinutes: 6, pauses: 2 },
-        { withSubtopic: true },
-      ),
-      makeDiscipline('d2', 'Física', { focusMinutes: 50, breakMinutes: 10, pauses: 3 }),
-    ]);
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              subtopicsEnabled: true,
+              subtopics: [makeSubtopic('s1', 'Álgebra')],
+              timerPreset: { focusMinutes: 30, breakMinutes: 6, pauses: 2 },
+            }),
+            makeDiscipline('d2', 'Física', {
+              timerPreset: { focusMinutes: 50, breakMinutes: 10, pauses: 3 },
+            }),
+          ],
+        }),
+      ]),
+    );
     renderScreen();
 
     expect(screen.getByLabelText('Foco (minutos)')).toHaveValue(25);
     expect(screen.getByLabelText('Intervalo (minutos)')).toHaveValue(5);
     expect(screen.getByLabelText('Quantidade de pausas')).toHaveValue(1);
-    expect(screen.queryByLabelText('Subtópico')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Subtópico de Matemática')).not.toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Disciplina'), 'Matemática');
+    await user.click(screen.getByRole('checkbox', { name: 'Matemática' }));
     expect(screen.getByLabelText('Foco (minutos)')).toHaveValue(30);
     expect(screen.getByLabelText('Intervalo (minutos)')).toHaveValue(6);
     expect(screen.getByLabelText('Quantidade de pausas')).toHaveValue(2);
-    expect(screen.getByLabelText('Subtópico')).toBeInTheDocument();
+    const subtopicSelect = screen.getByLabelText('Subtópico de Matemática');
+    expect(subtopicSelect).toHaveValue('');
+    expect(within(subtopicSelect).getByRole('option', { name: 'Sem subtópico' })).toBeInTheDocument();
+    await user.selectOptions(subtopicSelect, 's1');
+    expect(subtopicSelect).toHaveValue('s1');
 
-    await user.selectOptions(screen.getByLabelText('Disciplina'), 'Física');
+    // A segunda disciplina não altera o preset carregado da primeira.
+    await user.click(screen.getByRole('checkbox', { name: 'Física' }));
+    expect(screen.getByLabelText('Foco (minutos)')).toHaveValue(30);
+    expect(screen.getByLabelText('Intervalo (minutos)')).toHaveValue(6);
+    expect(screen.getByLabelText('Quantidade de pausas')).toHaveValue(2);
+    expect(screen.queryByLabelText('Subtópico de Física')).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Alternar entre disciplinas' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Uma disciplina por vez' })).toBeInTheDocument();
+
+    // Remover a primeira disciplina carrega o preset da nova primeira.
+    await user.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    expect(screen.queryByLabelText('Subtópico de Matemática')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Foco (minutos)')).toHaveValue(50);
     expect(screen.getByLabelText('Intervalo (minutos)')).toHaveValue(10);
     expect(screen.getByLabelText('Quantidade de pausas')).toHaveValue(3);
-    expect(screen.queryByLabelText('Subtópico')).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Alternar entre disciplinas' })).not.toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Disciplina'), '');
+    await user.click(screen.getByRole('checkbox', { name: 'Física' }));
     expect(screen.getByLabelText('Foco (minutos)')).toHaveValue(25);
     expect(screen.getByLabelText('Intervalo (minutos)')).toHaveValue(5);
     expect(screen.getByLabelText('Quantidade de pausas')).toHaveValue(1);
+    expect(screen.queryByText(/Prévia dos blocos/)).not.toBeInTheDocument();
   });
 
-  it('valida disciplina, subtópico obrigatório e preset antes de iniciar', async () => {
+  it('ordena disciplinas e monta a prévia nas duas organizações de blocos', async () => {
     vi.useRealTimers();
     const user = userEvent.setup();
-    seed([
-      makeDiscipline(
-        'd1',
-        'Matemática',
-        { focusMinutes: 25, breakMinutes: 5, pauses: 1 },
-        { withSubtopic: true },
-      ),
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              subtopicsEnabled: true,
+              subtopics: [makeSubtopic('s1', 'Álgebra')],
+              timerPreset: { focusMinutes: 30, breakMinutes: 5, pauses: 2 },
+            }),
+            makeDiscipline('d2', 'Física', {
+              timerPreset: { focusMinutes: 50, breakMinutes: 10, pauses: 3 },
+            }),
+          ],
+        }),
+      ]),
+    );
+    renderScreen();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    await user.selectOptions(screen.getByLabelText('Subtópico de Matemática'), 's1');
+    await user.click(screen.getByRole('checkbox', { name: 'Física' }));
+
+    expect(screen.getByText('1º')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mover Matemática para cima' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Mover Física para baixo' })).toBeDisabled();
+
+    expect(getPreviewItems().map((item) => item.textContent)).toEqual([
+      'Bloco 1: Matemática — Álgebra · 0h 30min',
+      'Bloco 2: Física · 0h 30min',
+      'Bloco 3: Matemática — Álgebra · 0h 30min',
     ]);
+
+    await user.click(screen.getByRole('radio', { name: 'Uma disciplina por vez' }));
+    expect(getPreviewItems().map((item) => item.textContent)).toEqual([
+      'Bloco 1: Matemática — Álgebra · 0h 30min',
+      'Bloco 2: Matemática — Álgebra · 0h 30min',
+      'Bloco 3: Física · 0h 30min',
+    ]);
+
+    await user.click(screen.getByRole('button', { name: 'Mover Física para cima' }));
+    expect(getPreviewItems().map((item) => item.textContent)).toEqual([
+      'Bloco 1: Física · 0h 30min',
+      'Bloco 2: Física · 0h 30min',
+      'Bloco 3: Matemática — Álgebra · 0h 30min',
+    ]);
+    // Reordenar não troca o preset confirmado no formulário.
+    expect(screen.getByLabelText('Foco (minutos)')).toHaveValue(30);
+    expect(screen.getByLabelText('Quantidade de pausas')).toHaveValue(2);
+
+    await user.click(screen.getByRole('radio', { name: 'Alternar entre disciplinas' }));
+    expect(getPreviewItems().map((item) => item.textContent)).toEqual([
+      'Bloco 1: Física · 0h 30min',
+      'Bloco 2: Matemática — Álgebra · 0h 30min',
+      'Bloco 3: Física · 0h 30min',
+    ]);
+  });
+
+  it('valida seleção, campos do timer e blocos insuficientes sem iniciar a sessão', async () => {
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              timerPreset: { focusMinutes: 25, breakMinutes: 5, pauses: 0 },
+            }),
+            makeDiscipline('d2', 'Física', {
+              timerPreset: { focusMinutes: 25, breakMinutes: 5, pauses: 0 },
+            }),
+          ],
+        }),
+      ]),
+    );
     renderScreen();
 
     await user.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
-    expect(screen.getByText('Selecione uma disciplina.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Selecione ao menos uma disciplina para estudar.'),
+    ).toBeInTheDocument();
     expect(screen.queryByText('Sessão em andamento')).not.toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Disciplina'), 'Matemática');
+    await user.click(screen.getByRole('checkbox', { name: 'Matemática' }));
     await user.clear(screen.getByLabelText('Foco (minutos)'));
     await user.type(screen.getByLabelText('Foco (minutos)'), '0');
+    await user.clear(screen.getByLabelText('Intervalo (minutos)'));
+    await user.type(screen.getByLabelText('Intervalo (minutos)'), '0');
     await user.clear(screen.getByLabelText('Quantidade de pausas'));
     await user.type(screen.getByLabelText('Quantidade de pausas'), '-1');
     await user.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
 
-    expect(screen.getByText('Selecione um subtópico da disciplina.')).toBeInTheDocument();
     expect(
       screen.getByText('Informe uma duração de foco inteira de pelo menos 1 minuto.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Informe uma duração de intervalo inteira de pelo menos 1 minuto.'),
     ).toBeInTheDocument();
     expect(
       screen.getByText('Informe uma quantidade de pausas inteira maior ou igual a zero.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Sessão em andamento')).not.toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Subtópico'), 'Álgebra');
     await user.clear(screen.getByLabelText('Foco (minutos)'));
     await user.type(screen.getByLabelText('Foco (minutos)'), '1');
+    await user.clear(screen.getByLabelText('Intervalo (minutos)'));
+    await user.type(screen.getByLabelText('Intervalo (minutos)'), '1');
     await user.clear(screen.getByLabelText('Quantidade de pausas'));
     await user.type(screen.getByLabelText('Quantidade de pausas'), '0');
+    await user.click(screen.getByRole('checkbox', { name: 'Física' }));
     await user.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
 
+    expect(
+      screen.getByText(
+        'Há 2 disciplinas selecionadas, mas apenas 1 bloco de foco. Aumente a quantidade de pausas ou remova disciplinas.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Sessão em andamento')).not.toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText('Quantidade de pausas'));
+    await user.type(screen.getByLabelText('Quantidade de pausas'), '1');
+    expect(getPreviewItems()).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
     expect(screen.getByText('Sessão em andamento')).toBeInTheDocument();
-    expect(screen.getByText('Foco')).toBeInTheDocument();
-    expect(screen.getByText('Bloco 1 de 1')).toBeInTheDocument();
-    expect(screen.getAllByText('Álgebra').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Bloco 1 de 2')).toBeInTheDocument();
   });
 
-  it('inicia, congela, retoma e encerra a sessão registrando foco parcial sem contar o tempo congelado', () => {
-    seed([makeDiscipline('d1', 'Matemática', { focusMinutes: 1, breakMinutes: 1, pauses: 1 })]);
+  it('inicia sessão manual multi-disciplina, salva o preset para todas as participantes e registra blocos concluídos', () => {
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              subtopicsEnabled: true,
+              subtopics: [makeSubtopic('s1', 'Álgebra')],
+              timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 1 },
+            }),
+            makeDiscipline('d2', 'Física', {
+              timerPreset: { focusMinutes: 5, breakMinutes: 5, pauses: 0 },
+            }),
+            makeDiscipline('d3', 'Química', {
+              timerPreset: { focusMinutes: 9, breakMinutes: 9, pauses: 9 },
+            }),
+          ],
+        }),
+      ]),
+    );
     renderScreen();
 
-    fireEvent.change(screen.getByLabelText('Disciplina'), { target: { value: 'd1' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    fireEvent.change(screen.getByLabelText('Subtópico de Matemática'), {
+      target: { value: 's1' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Física' }));
+    fireEvent.change(screen.getByLabelText('Intervalo (minutos)'), {
+      target: { value: '2' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
 
     expect(screen.getByText('Sessão em andamento')).toBeInTheDocument();
+    expect(screen.getByText('Cronograma: Faculdade')).toBeInTheDocument();
+    expect(screen.getByText('Foco')).toBeInTheDocument();
+    expect(screen.getByText('Bloco 1 de 2')).toBeInTheDocument();
+    expect(screen.getAllByText('Matemática').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Álgebra').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
+
+    const stored = loadState().state;
+    const active = stored.activeSession;
+    expect(active).not.toBeNull();
+    expect(active).toMatchObject({
+      cronogramaId: 'c1',
+      cronogramaName: 'Faculdade',
+      preset: { focusMinutes: 1, breakMinutes: 2, pauses: 1 },
+      breakSeconds: 120,
+      phase: 'foco',
+    });
+    expect(active!.blocks).toHaveLength(2);
+    expect(active!.blocks[0]).toMatchObject({
+      disciplineId: 'd1',
+      disciplineName: 'Matemática',
+      subtopicId: 's1',
+      subtopicName: 'Álgebra',
+      focusSeconds: 60,
+    });
+    expect(active!.blocks[1]).toMatchObject({
+      disciplineId: 'd2',
+      disciplineName: 'Física',
+      focusSeconds: 60,
+    });
+    const disciplines = stored.cronogramas[0].disciplines;
+    expect(disciplines.find((item) => item.id === 'd1')!.timerPreset).toEqual({
+      focusMinutes: 1,
+      breakMinutes: 2,
+      pauses: 1,
+    });
+    expect(disciplines.find((item) => item.id === 'd2')!.timerPreset).toEqual({
+      focusMinutes: 1,
+      breakMinutes: 2,
+      pauses: 1,
+    });
+    expect(disciplines.find((item) => item.id === 'd3')!.timerPreset).toEqual({
+      focusMinutes: 9,
+      breakMinutes: 9,
+      pauses: 9,
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText('Intervalo')).toBeInTheDocument();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('02:00');
+    expect(loadState().state.cronogramas[0].sessions).toHaveLength(1);
+
+    act(() => {
+      vi.advanceTimersByTime(120_000);
+    });
+    expect(screen.getByText('Bloco 2 de 2')).toBeInTheDocument();
+    expect(screen.getAllByText('Física').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText('Sessão concluída')).toBeInTheDocument();
+    expect(screen.getByText('Preparar sessão')).toBeInTheDocument();
+
+    const finalState = loadState().state;
+    expect(finalState.activeSession).toBeNull();
+    const records = finalState.cronogramas[0].sessions;
+    expect(records).toHaveLength(2);
+    expect(records[0]).toMatchObject({
+      cronogramaId: 'c1',
+      cronogramaName: 'Faculdade',
+      disciplineId: 'd1',
+      disciplineName: 'Matemática',
+      subtopicId: 's1',
+      subtopicName: 'Álgebra',
+      blockIndex: 0,
+      focusSeconds: 60,
+      status: 'concluida',
+      localDate: '2026-12-22',
+    });
+    expect(records[1]).toMatchObject({
+      disciplineId: 'd2',
+      disciplineName: 'Física',
+      blockIndex: 1,
+      focusSeconds: 60,
+      status: 'concluida',
+      localDate: '2026-12-22',
+    });
+    expect(records[0].sessionId).toBe(records[1].sessionId);
+    expect(records[0].id).toBe(`record_${records[0].sessionId}_0`);
+    expect(records[1].id).toBe(`record_${records[1].sessionId}_1`);
+    expect(records[0].endedAt).toBe(START + 60_000);
+    expect(records[1].endedAt).toBe(START + 240_000);
+  });
+
+  it('congela na pausa de emergência sem contar tempo e encerra manualmente como interrompida', () => {
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 1 },
+            }),
+          ],
+        }),
+      ]),
+    );
+    renderScreen();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
     expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
 
     act(() => {
@@ -173,25 +416,63 @@ describe('Tela Estudar', () => {
     expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:45');
 
     fireEvent.click(screen.getByRole('button', { name: 'Encerrar sessão' }));
-
     expect(screen.getByText('Preparar sessão')).toBeInTheDocument();
     expect(screen.getByText('Sessão encerrada como interrompida')).toBeInTheDocument();
     expect(screen.queryByText('Sessão em andamento')).not.toBeInTheDocument();
 
-    const stored = readStoredState();
+    const stored = loadState().state;
     expect(stored.activeSession).toBeNull();
-    expect(stored.records).toHaveLength(1);
-    expect(stored.records[0]).toMatchObject({
+    expect(stored.cronogramas[0].sessions).toHaveLength(1);
+    expect(stored.cronogramas[0].sessions[0]).toMatchObject({
+      cronogramaId: 'c1',
+      cronogramaName: 'Faculdade',
       disciplineId: 'd1',
       disciplineName: 'Matemática',
+      blockIndex: 0,
       status: 'interrompida',
       focusSeconds: 15,
       localDate: '2026-12-22',
+      // O tempo congelado desloca o início da fase e não entra na duração.
+      startedAt: START + 30_000,
+      endedAt: START + 45_000,
     });
-    expect(stored.records[0].endedAt - stored.records[0].startedAt).toBe(45_000);
+    expect(stored.cronogramas[0].sessions[0].sessionId).toBeTruthy();
+
+    // Encerramento imediato (0 s) também registra o bloco em foco como interrompido.
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Encerrar sessão' }));
+    const afterZero = loadState().state.cronogramas[0].sessions;
+    expect(afterZero).toHaveLength(2);
+    expect(afterZero[1]).toMatchObject({
+      blockIndex: 0,
+      status: 'interrompida',
+      focusSeconds: 0,
+      startedAt: START + 45_000,
+      endedAt: START + 45_000,
+    });
+    expect(afterZero[0].sessionId).not.toBe(afterZero[1].sessionId);
+
+    // Interrupção durante o intervalo não cria registro extra além do bloco concluído.
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText('Intervalo')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Encerrar sessão' }));
+    const afterInterval = loadState().state.cronogramas[0].sessions;
+    expect(afterInterval).toHaveLength(3);
+    const thirdSession = afterInterval[2].sessionId;
+    const thirdRecords = afterInterval.filter((record) => record.sessionId === thirdSession);
+    expect(thirdRecords).toHaveLength(1);
+    expect(thirdRecords[0]).toMatchObject({
+      blockIndex: 0,
+      status: 'concluida',
+      focusSeconds: 60,
+    });
+    expect(loadState().state.activeSession).toBeNull();
   });
 
-  it('toca o alarme nas transições, conclui automaticamente e cria um único registro', () => {
+  it('toca o alarme nas transições, conclui automaticamente e cria um registro por bloco', () => {
     let oscillatorStarts = 0;
     class FakeAudioContext {
       state = 'running';
@@ -214,25 +495,41 @@ describe('Tela Estudar', () => {
     }
     vi.stubGlobal('AudioContext', FakeAudioContext);
 
-    seed([makeDiscipline('d1', 'Matemática', { focusMinutes: 1, breakMinutes: 1, pauses: 1 })]);
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 1 },
+            }),
+          ],
+        }),
+      ]),
+    );
     renderScreen();
 
-    fireEvent.change(screen.getByLabelText('Disciplina'), { target: { value: 'd1' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
     expect(oscillatorStarts).toBe(0);
 
     act(() => {
       vi.advanceTimersByTime(60_000);
     });
-    expect(screen.getByText('Foco concluído. Agora é hora do intervalo.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Foco concluído. Agora é hora do intervalo.'),
+    ).toBeInTheDocument();
     expect(screen.getByText('Intervalo')).toBeInTheDocument();
+    expect(screen.getByText('Bloco 2 de 2')).toBeInTheDocument();
     expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
     expect(oscillatorStarts).toBe(2);
 
     act(() => {
       vi.advanceTimersByTime(60_000);
     });
-    expect(screen.getByText('Intervalo concluído. Hora de focar!')).toBeInTheDocument();
+    expect(
+      screen.getByText('Intervalo concluído. Hora de focar!'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Foco')).toBeInTheDocument();
     expect(screen.getByText('Bloco 2 de 2')).toBeInTheDocument();
     expect(oscillatorStarts).toBe(4);
 
@@ -243,49 +540,418 @@ describe('Tela Estudar', () => {
     expect(screen.getByText('Preparar sessão')).toBeInTheDocument();
     expect(oscillatorStarts).toBe(6);
 
-    act(() => {
-      vi.advanceTimersByTime(30_000);
-    });
-    const stored = readStoredState();
+    const stored = loadState().state;
     expect(stored.activeSession).toBeNull();
-    expect(stored.records).toHaveLength(1);
-    expect(stored.records[0]).toMatchObject({
+    const records = stored.cronogramas[0].sessions;
+    expect(records).toHaveLength(2);
+    expect(records[0]).toMatchObject({
       disciplineName: 'Matemática',
       status: 'concluida',
-      focusSeconds: 120,
+      focusSeconds: 60,
       localDate: '2026-12-22',
+      blockIndex: 0,
+      startedAt: START,
+      endedAt: START + 60_000,
     });
-    expect(stored.records[0].endedAt).toBe(START + 180_000);
+    expect(records[1]).toMatchObject({
+      disciplineName: 'Matemática',
+      status: 'concluida',
+      focusSeconds: 60,
+      localDate: '2026-12-22',
+      blockIndex: 1,
+      startedAt: START + 120_000,
+      endedAt: START + 180_000,
+    });
+    expect(records[0].sessionId).toBe(records[1].sessionId);
   });
 
   it('exibe fallback visual quando o áudio não está disponível', () => {
-    seed([makeDiscipline('d1', 'Matemática', { focusMinutes: 1, breakMinutes: 1, pauses: 1 })]);
+    vi.stubGlobal('AudioContext', undefined);
+    vi.stubGlobal('webkitAudioContext', undefined);
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 1 },
+            }),
+          ],
+        }),
+      ]),
+    );
     renderScreen();
 
-    fireEvent.change(screen.getByLabelText('Disciplina'), { target: { value: 'd1' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
     expect(
-      screen.getByText(/O alarme sonoro não está disponível neste navegador/),
+      screen.getByText(
+        'O alarme sonoro não está disponível neste navegador. As mudanças de fase serão indicadas na tela.',
+      ),
     ).toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(60_000);
     });
     expect(
-      screen.getByText(/A mudança de fase foi indicada na tela/),
+      screen.getByText('O alarme sonoro não pôde ser tocado. A mudança de fase foi indicada na tela.'),
     ).toBeInTheDocument();
-    expect(screen.getByText('Foco concluído. Agora é hora do intervalo.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Foco concluído. Agora é hora do intervalo.'),
+    ).toBeInTheDocument();
     expect(screen.getByText('Intervalo')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(120_000);
+    });
+    expect(
+      screen.getByText(
+        'O alarme sonoro não pôde ser tocado. A conclusão da sessão foi indicada na tela.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Sessão concluída')).toBeInTheDocument();
   });
 
-  it('orienta ir ao Planejamento quando não há disciplinas', async () => {
+  it('modo Dia da grade lista blocos ordenados, valida intervalo e orienta dia vazio', async () => {
     vi.useRealTimers();
     const user = userEvent.setup();
-    const onNavigate = vi.fn();
-    renderScreen(onNavigate);
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              subtopicsEnabled: true,
+              subtopics: [makeSubtopic('s1', 'Álgebra')],
+              timerPreset: { focusMinutes: 30, breakMinutes: 6, pauses: 2 },
+            }),
+            makeDiscipline('d2', 'Física', {
+              timerPreset: { focusMinutes: 50, breakMinutes: 10, pauses: 3 },
+            }),
+          ],
+          scheduleEntries: [
+            makeScheduleEntry('e2', {
+              disciplineId: 'd1',
+              subtopicId: 's1',
+              dayOfWeek: 1,
+              startMinutes: 8 * 60,
+              endMinutes: 8 * 60 + 45,
+            }),
+            makeScheduleEntry('e1', {
+              disciplineId: 'd2',
+              dayOfWeek: 1,
+              startMinutes: 7 * 60,
+              endMinutes: 7 * 60 + 30,
+            }),
+          ],
+        }),
+      ]),
+    );
+    renderScreen();
+
+    await user.click(screen.getByRole('tab', { name: 'Dia da grade' }));
+    expect(screen.getByLabelText('Dia da semana')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Dia da semana'), '1');
+    expect(
+      screen.getByText('2 blocos de foco · 1 pausa automática'),
+    ).toBeInTheDocument();
+    const blockList = screen.getByLabelText('Blocos do dia selecionado');
+    const items = within(blockList).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('Bloco 1: Física');
+    expect(items[0]).toHaveTextContent('0h 30min');
+    expect(items[1]).toHaveTextContent('Bloco 2: Matemática — Álgebra');
+    expect(items[1]).toHaveTextContent('0h 45min');
+
+    await user.clear(screen.getByLabelText('Intervalo (minutos)'));
+    await user.type(screen.getByLabelText('Intervalo (minutos)'), '0');
+    await user.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    expect(
+      screen.getByText('Informe uma duração de intervalo inteira de pelo menos 1 minuto.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Sessão em andamento')).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Dia da semana'), '0');
+    expect(screen.getByText('Sem horários em Domingo')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Nenhum horário na grade para Domingo. Cadastre horários no Planejamento.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Iniciar sessão' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Ir para o planejamento' }));
+    expect(screen.getByTestId('test-view')).toHaveTextContent('planejamento');
+  });
+
+  it('inicia Dia da grade com blocos da grade, pausas automáticas e sem alterar presets', () => {
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              timerPreset: { focusMinutes: 30, breakMinutes: 6, pauses: 2 },
+            }),
+            makeDiscipline('d2', 'Física', {
+              timerPreset: { focusMinutes: 50, breakMinutes: 10, pauses: 3 },
+            }),
+          ],
+          scheduleEntries: [
+            makeScheduleEntry('e1', {
+              disciplineId: 'd1',
+              dayOfWeek: 1,
+              startMinutes: 8 * 60,
+              endMinutes: 8 * 60 + 2,
+            }),
+            makeScheduleEntry('e2', {
+              disciplineId: 'd2',
+              dayOfWeek: 1,
+              startMinutes: 8 * 60 + 10,
+              endMinutes: 8 * 60 + 13,
+            }),
+          ],
+        }),
+      ]),
+    );
+    renderScreen();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Dia da grade' }));
+    fireEvent.change(screen.getByLabelText('Dia da semana'), {
+      target: { value: '1' },
+    });
+    const blockList = screen.getByLabelText('Blocos do dia selecionado');
+    const items = within(blockList).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Bloco 1: Matemática');
+    expect(items[0]).toHaveTextContent('0h 02min');
+    expect(items[1]).toHaveTextContent('Bloco 2: Física');
+    expect(items[1]).toHaveTextContent('0h 03min');
+
+    fireEvent.change(screen.getByLabelText('Intervalo (minutos)'), {
+      target: { value: '1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+
+    expect(screen.getByText('Sessão em andamento')).toBeInTheDocument();
+    expect(screen.getByText('Cronograma: Faculdade')).toBeInTheDocument();
+    expect(screen.getByText('Bloco 1 de 2')).toBeInTheDocument();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('02:00');
+
+    const started = loadState().state;
+    expect(started.activeSession).toMatchObject({
+      cronogramaId: 'c1',
+      cronogramaName: 'Faculdade',
+      breakSeconds: 60,
+      preset: { focusMinutes: 2, breakMinutes: 1, pauses: 1 },
+    });
+    expect(started.activeSession!.blocks).toHaveLength(2);
+    expect(started.activeSession!.blocks[0]).toMatchObject({
+      disciplineId: 'd1',
+      focusSeconds: 120,
+    });
+    expect(started.activeSession!.blocks[1]).toMatchObject({
+      disciplineId: 'd2',
+      focusSeconds: 180,
+    });
+    expect(started.cronogramas[0].disciplines[0].timerPreset).toEqual({
+      focusMinutes: 30,
+      breakMinutes: 6,
+      pauses: 2,
+    });
+    expect(started.cronogramas[0].disciplines[1].timerPreset).toEqual({
+      focusMinutes: 50,
+      breakMinutes: 10,
+      pauses: 3,
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(120_000);
+    });
+    expect(screen.getByText('Intervalo')).toBeInTheDocument();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText('Foco')).toBeInTheDocument();
+    expect(screen.getByText('Bloco 2 de 2')).toBeInTheDocument();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('03:00');
+
+    act(() => {
+      vi.advanceTimersByTime(180_000);
+    });
+    expect(screen.getByText('Sessão concluída')).toBeInTheDocument();
+    expect(screen.getByText('Preparar sessão')).toBeInTheDocument();
+
+    const finalState = loadState().state;
+    expect(finalState.activeSession).toBeNull();
+    const records = finalState.cronogramas[0].sessions;
+    expect(records).toHaveLength(2);
+    expect(records[0]).toMatchObject({
+      cronogramaId: 'c1',
+      cronogramaName: 'Faculdade',
+      disciplineId: 'd1',
+      blockIndex: 0,
+      focusSeconds: 120,
+      status: 'concluida',
+      localDate: '2026-12-22',
+    });
+    expect(records[1]).toMatchObject({
+      disciplineId: 'd2',
+      blockIndex: 1,
+      focusSeconds: 180,
+      status: 'concluida',
+      localDate: '2026-12-22',
+    });
+    expect(records[0].sessionId).toBe(records[1].sessionId);
+    expect(finalState.cronogramas[0].disciplines[0].timerPreset).toEqual({
+      focusMinutes: 30,
+      breakMinutes: 6,
+      pauses: 2,
+    });
+    expect(finalState.cronogramas[0].disciplines[1].timerPreset).toEqual({
+      focusMinutes: 50,
+      breakMinutes: 10,
+      pauses: 3,
+    });
+  });
+
+  it('isola disciplinas, subtópicos e presets entre cronogramas ao preparar e encerrar no contexto', async () => {
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    seedState(
+      makeState([
+        makeCronograma('c1', 'Faculdade', {
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              subtopicsEnabled: true,
+              subtopics: [makeSubtopic('s1', 'Álgebra')],
+              timerPreset: { focusMinutes: 30, breakMinutes: 6, pauses: 2 },
+            }),
+          ],
+        }),
+        makeCronograma('c2', 'Concurso', {
+          disciplines: [
+            makeDiscipline('d2', 'Matemática', {
+              subtopicsEnabled: true,
+              subtopics: [makeSubtopic('s2', 'Geometria')],
+              timerPreset: { focusMinutes: 45, breakMinutes: 9, pauses: 3 },
+            }),
+          ],
+        }),
+      ]),
+    );
+    render(<App />);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Selecionar cronograma Faculdade' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Estudar' }));
+    expect(screen.getByTestId('cronograma-contexto')).toHaveTextContent(
+      'Cronograma: Faculdade',
+    );
+
+    await user.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    expect(screen.getByLabelText('Foco (minutos)')).toHaveValue(30);
+    expect(screen.getByLabelText('Intervalo (minutos)')).toHaveValue(6);
+    expect(screen.getByLabelText('Quantidade de pausas')).toHaveValue(2);
+    const faculdadeSubtopic = screen.getByLabelText('Subtópico de Matemática');
+    expect(
+      within(faculdadeSubtopic).getByRole('option', { name: 'Álgebra' }),
+    ).toBeInTheDocument();
+    expect(
+      within(faculdadeSubtopic).queryByRole('option', { name: 'Geometria' }),
+    ).not.toBeInTheDocument();
+    await user.selectOptions(faculdadeSubtopic, 's1');
+
+    // Prepara, inicia, pausa, retoma e encerra no cronograma selecionado.
+    await user.clear(screen.getByLabelText('Foco (minutos)'));
+    await user.type(screen.getByLabelText('Foco (minutos)'), '1');
+    await user.clear(screen.getByLabelText('Intervalo (minutos)'));
+    await user.type(screen.getByLabelText('Intervalo (minutos)'), '1');
+    await user.clear(screen.getByLabelText('Quantidade de pausas'));
+    await user.type(screen.getByLabelText('Quantidade de pausas'), '0');
+    await user.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    expect(screen.getByText('Sessão em andamento')).toBeInTheDocument();
+    expect(screen.getAllByText('Cronograma: Faculdade').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Matemática').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Álgebra').length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByRole('button', { name: 'Pausa de emergência' }));
+    expect(screen.getByText('Timer congelado')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retomar' }));
+    expect(screen.getByRole('button', { name: 'Pausa de emergência' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Encerrar sessão' }));
+    expect(screen.getByText('Sessão encerrada como interrompida')).toBeInTheDocument();
+
+    const stored = loadState().state;
+    const updatedFaculdade = stored.cronogramas.find((item) => item.id === 'c1')!;
+    const concurso = stored.cronogramas.find((item) => item.id === 'c2')!;
+    expect(updatedFaculdade.disciplines[0].timerPreset).toEqual({
+      focusMinutes: 1,
+      breakMinutes: 1,
+      pauses: 0,
+    });
+    expect(updatedFaculdade.sessions).toHaveLength(1);
+    expect(updatedFaculdade.sessions[0]).toMatchObject({
+      cronogramaId: 'c1',
+      cronogramaName: 'Faculdade',
+      disciplineId: 'd1',
+      subtopicId: 's1',
+      status: 'interrompida',
+    });
+    expect(concurso.disciplines[0].timerPreset).toEqual({
+      focusMinutes: 45,
+      breakMinutes: 9,
+      pauses: 3,
+    });
+    expect(concurso.sessions).toHaveLength(0);
+
+    // No outro cronograma, a disciplina de mesmo nome carrega o próprio preset e subtópico.
+    await user.click(screen.getByRole('button', { name: 'Painel' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Selecionar cronograma Concurso' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Estudar' }));
+    expect(screen.getByTestId('cronograma-contexto')).toHaveTextContent(
+      'Cronograma: Concurso',
+    );
+    await user.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    expect(screen.getByLabelText('Foco (minutos)')).toHaveValue(45);
+    expect(screen.getByLabelText('Intervalo (minutos)')).toHaveValue(9);
+    expect(screen.getByLabelText('Quantidade de pausas')).toHaveValue(3);
+    const concursoSubtopic = screen.getByLabelText('Subtópico de Matemática');
+    expect(
+      within(concursoSubtopic).getByRole('option', { name: 'Geometria' }),
+    ).toBeInTheDocument();
+    expect(
+      within(concursoSubtopic).queryByRole('option', { name: 'Álgebra' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('orienta ir ao Planejamento quando não há disciplinas no cronograma', async () => {
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    seedState(makeState([makeCronogramaFaculdade()]));
+    renderScreen();
 
     expect(screen.getByText('Nenhuma disciplina para estudar')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ir para o planejamento' }));
-    expect(onNavigate).toHaveBeenCalledWith('planejamento');
+    expect(screen.getByTestId('test-view')).toHaveTextContent('planejamento');
+  });
+
+  it('sem cronograma selecionado exibe estado vazio orientando o Painel', () => {
+    vi.useRealTimers();
+    seedState(makeState([makeCronogramaFaculdade()]));
+    render(
+      <AppStoreProvider>
+        <EstudarScreen />
+      </AppStoreProvider>,
+    );
+
+    expect(screen.getByText('Nenhum cronograma selecionado')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Selecione ou crie um cronograma no Painel para preparar uma sessão de estudo.',
+      ),
+    ).toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 # Tasks
 
-> As tarefas 1–7 correspondem à entrega inicial (v1) já verificada. As tarefas 8–12 cobrem a revisão aprovada de escopo (sessões com várias disciplinas ou dia da grade, registros por bloco, metas com escopo, migração v2 e modais de remoção) e permanecem pendentes: nesta etapa foram atualizados somente os artefatos do change, sem alteração de código-fonte.
+> As tarefas 1–7 correspondem à entrega inicial (v1) já verificada. As tarefas 8–12 cobrem a revisão aprovada de escopo (sessões com várias disciplinas ou dia da grade, registros por bloco, metas com escopo, migração v2 e modais de remoção) e foram implementadas e verificadas conforme o registro de verificação ao final.
 
 ## 1. Fundação do projeto
 
@@ -59,51 +59,49 @@
 
 ## 8. Modelo v2, migração e regras de domínio
 
-- [ ] 8.1 Atualizar tipos e estado inicial para `schemaVersion` 2: `Goal.subtopicIds?`, `SessionRecord.sessionId?`/`blockIndex?` e snapshot com lista de blocos e `breakSeconds`; verificar compilação TypeScript e testes de tipos/estado inicial
-- [ ] 8.2 Implementar a migração automática v1 → v2: ler o estado v1 (`localStorage`, `schemaVersion` 1), preservar disciplinas, subtópicos, grade, presets e registros, converter metas antigas em disciplina inteira e sessão ativa v1 em sessão interrompida, e gravar o estado migrado no SQLite v2; verificar testes de metas, registros, snapshot ativo, persistência em v2 e backup de JSON inválido/versão desconhecida
-- [ ] 8.3 Atualizar as operações de metas para permitir várias metas por disciplina com escopo de disciplina inteira ou de um ou mais subtópicos, validação de escopo e edição/remoção por ID; verificar testes de criação, edição, remoção, múltiplas metas e escopos inválidos
-- [ ] 8.4 Implementar a cascata de metas: remover subtópico retira-o do escopo, exclui metas de subtópicos que ficarem vazias e preserva metas de disciplina inteira; remover disciplina exclui todas as suas metas; verificar testes de cada caso
-- [ ] 8.5 Implementar a camada de repositório com SQLite no navegador via WASM (`@sqlite.org/sqlite-wasm`) sobre o armazenamento local do navegador (OPFS quando disponível, com fallback compatível), com schema versionado, carga/salvamento transacional, backup dos dados brutos em corrupção/versão incompatível e aviso em pt-BR; verificar testes de round-trip, migração, fallback e dados inválidos
+- [x] 8.1 Atualizar tipos e estado inicial para `schemaVersion` 2: `Goal.subtopicIds?`, `SessionRecord.sessionId?`/`blockIndex?` e snapshot com lista de blocos e `breakSeconds`; verificar compilação TypeScript e testes de tipos/estado inicial
+- [x] 8.2 Implementar a migração automática v1 → v2: ler o estado v1 (`localStorage`, `schemaVersion` 1), preservar disciplinas, subtópicos, grade, presets e registros, converter metas antigas em disciplina inteira e sessão ativa v1 em sessão interrompida, e gravar o estado migrado no SQLite v2; verificar testes de metas, registros, snapshot ativo, persistência em v2 e backup de JSON inválido/versão desconhecida
+- [x] 8.3 Atualizar as operações de metas para permitir várias metas por disciplina com escopo de disciplina inteira ou de um ou mais subtópicos, validação de escopo e edição/remoção por ID; verificar testes de criação, edição, remoção, múltiplas metas e escopos inválidos
+- [x] 8.4 Implementar a cascata de metas: remover subtópico retira-o do escopo, exclui metas de subtópicos que ficarem vazias e preserva metas de disciplina inteira; remover disciplina exclui todas as suas metas; verificar testes de cada caso
+- [x] 8.5 Implementar a camada de repositório com SQLite no navegador via WASM (`@sqlite.org/sqlite-wasm`) sobre o armazenamento local do navegador (OPFS quando disponível, com fallback compatível), com schema versionado, carga/salvamento transacional, backup dos dados brutos em corrupção/versão incompatível e aviso em pt-BR; verificar testes de round-trip, migração, fallback e dados inválidos
 
 ## 9. Timer multi-disciplina e dia da grade
 
-- [ ] 9.1 Implementar o planejamento manual de blocos com seleção de qualquer quantidade de disciplinas, ordem, subtópico opcional e organização alternada ou uma disciplina por vez; validar `N + 1 >= quantidade de disciplinas` e distribuir os blocos conforme a regra determinística; verificar testes de alternância, grupos contíguos, resto e erro de blocos insuficientes
-- [ ] 9.2 Implementar o modo Dia da grade: carregar entradas do dia ordenadas por início, usar `fim - início` como duração do foco, associar disciplina/subtópico da entrada, calcular pausas como `blocos - 1`, validar intervalo e bloquear dia sem entradas com estado vazio; verificar testes de ordenação, durações variáveis, pausas automáticas e dia vazio
-- [ ] 9.3 Adaptar snapshot e motor de timer para uma lista de blocos com durações possivelmente variáveis, sequência de F focos e F - 1 intervalos, indicador "Bloco X de Y", alarme em cada virada, pausa de emergência congelando o bloco atual e encerramento; verificar testes com relógio fake para blocos fixos e variáveis
-- [ ] 9.4 Ajustar o comportamento de presets: carregar o preset da primeira disciplina selecionada no modo manual, salvar o preset confirmado em todas as participantes e não sobrescrever presets no modo Dia da grade; verificar testes de presets independentes e de sessão multi-disciplina
-- [ ] 9.5 Atualizar a tela Estudar com seletor de modo, seleção múltipla ordenável, subtópico opcional, escolha de organização, prévia/estado vazio do dia da grade, identificação do bloco atual e controles acessíveis; verificar testes de UI e `npm run build`
+- [x] 9.1 Implementar o planejamento manual de blocos com seleção de qualquer quantidade de disciplinas, ordem, subtópico opcional e organização alternada ou uma disciplina por vez; validar `N + 1 >= quantidade de disciplinas` e distribuir os blocos conforme a regra determinística; verificar testes de alternância, grupos contíguos, resto e erro de blocos insuficientes
+- [x] 9.2 Implementar o modo Dia da grade: carregar entradas do dia ordenadas por início, usar `fim - início` como duração do foco, associar disciplina/subtópico da entrada, calcular pausas como `blocos - 1`, validar intervalo e bloquear dia sem entradas com estado vazio; verificar testes de ordenação, durações variáveis, pausas automáticas e dia vazio
+- [x] 9.3 Adaptar snapshot e motor de timer para uma lista de blocos com durações possivelmente variáveis, sequência de F focos e F - 1 intervalos, indicador "Bloco X de Y", alarme em cada virada, pausa de emergência congelando o bloco atual e encerramento; verificar testes com relógio fake para blocos fixos e variáveis
+- [x] 9.4 Ajustar o comportamento de presets: carregar o preset da primeira disciplina selecionada no modo manual, salvar o preset confirmado em todas as participantes e não sobrescrever presets no modo Dia da grade; verificar testes de presets independentes e de sessão multi-disciplina
+- [x] 9.5 Atualizar a tela Estudar com seletor de modo, seleção múltipla ordenável, subtópico opcional, escolha de organização, prévia/estado vazio do dia da grade, identificação do bloco atual e controles acessíveis; verificar testes de UI e `npm run build`
 
 ## 10. Registros por bloco e progresso por escopo
 
-- [ ] 10.1 Ajustar a geração de registros para criar um registro por bloco de foco com `sessionId`, `blockIndex`, snapshots de nomes, status `concluida`/`interrompida`, foco parcial e zero segundos no primeiro bloco; não registrar intervalos nem blocos não iniciados e garantir idempotência na finalização/recuperação; verificar testes
-- [ ] 10.2 Atualizar agregações e histórico para vários registros por sessão, `localDate` comum, totais por disciplina/dia e registros legados; verificar testes de sessão multi-disciplina, interrupção, meia-noite e histórico individual por bloco
-- [ ] 10.3 Implementar o progresso de metas por escopo (disciplina inteira inclui todos os registros; subtópicos incluem apenas os escolhidos e ignoram registros sem subtópico), mantendo metas da mesma disciplina independentes e compatíveis com registros v1; verificar testes de cada cenário
-- [ ] 10.4 Atualizar a tela Registros e os cards de metas para refletir registros por bloco, escopos, progressos independentes e estados de prazo; verificar testes de UI e `npm run build`
+- [x] 10.1 Ajustar a geração de registros para criar um registro por bloco de foco com `sessionId`, `blockIndex`, snapshots de nomes, status `concluida`/`interrompida`, foco parcial e zero segundos no primeiro bloco; não registrar intervalos nem blocos não iniciados e garantir idempotência na finalização/recuperação; verificar testes
+- [x] 10.2 Atualizar agregações e histórico para vários registros por sessão, `localDate` comum, totais por disciplina/dia e registros legados; verificar testes de sessão multi-disciplina, interrupção, meia-noite e histórico individual por bloco
+- [x] 10.3 Implementar o progresso de metas por escopo (disciplina inteira inclui todos os registros; subtópicos incluem apenas os escolhidos e ignoram registros sem subtópico), mantendo metas da mesma disciplina independentes e compatíveis com registros v1; verificar testes de cada cenário
+- [x] 10.4 Atualizar a tela Registros e os cards de metas para refletir registros por bloco, escopos, progressos independentes e estados de prazo; verificar testes de UI e `npm run build`
 
 ## 11. Modais de remoção e feedback
 
-- [ ] 11.1 Implementar modais reutilizáveis baseados em `<dialog>` para confirmação (item, consequências, Cancelar/Remover, Esc, foco inicial seguro) e sucesso contextual em pt-BR (fechar e devolver foco), com `aria-labelledby`/`aria-describedby`; verificar testes de teclado, foco e acessibilidade
-- [ ] 11.2 Integrar o fluxo de dois modais em todas as remoções de disciplina, subtópico, entrada da grade e meta, garantindo cancelamento sem alteração, cascata com um único par de modais e remoção dos alertas inline de sucesso; atualizar e verificar testes de UI
-- [ ] 11.3 Atualizar o formulário de metas do Planejamento com escopo de disciplina inteira/subtópicos, múltiplas metas por disciplina e cards com escopo/progresso, mantendo os fluxos de remoção; verificar testes de UI e `npm run build`
+- [x] 11.1 Implementar modais reutilizáveis baseados em `<dialog>` para confirmação (item, consequências, Cancelar/Remover, Esc, foco inicial seguro) e sucesso contextual em pt-BR (fechar e devolver foco), com `aria-labelledby`/`aria-describedby`; verificar testes de teclado, foco e acessibilidade
+- [x] 11.2 Integrar o fluxo de dois modais em todas as remoções de disciplina, subtópico, entrada da grade e meta, garantindo cancelamento sem alteração, cascata com um único par de modais e remoção dos alertas inline de sucesso; atualizar e verificar testes de UI
+- [x] 11.3 Atualizar o formulário de metas do Planejamento com escopo de disciplina inteira/subtópicos, múltiplas metas por disciplina e cards com escopo/progresso, mantendo os fluxos de remoção; verificar testes de UI e `npm run build`
 
 ## 12. Testes, build, Docker e aceitação
 
-- [ ] 12.1 Atualizar e ampliar testes unitários, de store e de telas para cobrir todas as novas specs e preservar os cenários existentes; verificar `npm test`
-- [ ] 12.2 Rodar `npm test` e `npm run build` e corrigir falhas; verificar que ambos terminam sem erros
-- [ ] 12.3 Validar o OpenSpec com `openspec validate --all --strict --no-interactive`; verificar que o change passa
-- [ ] 12.4 Atualizar e executar o roteiro de aceitação em Chrome real cobrindo modos manual e dia da grade, subtópicos opcionais, organizações de blocos, dia sem grade, registros por bloco, interrupção/recuperação, metas por escopo independentes, cascatas e os dois modais em cada remoção, tema e persistência; registrar o resultado
-- [ ] 12.5 Reconstruir a imagem Docker e verificar `http://localhost:8080`, ausência de backend/recursos externos, migração de dados v1 e persistência no mesmo navegador após `docker compose down` e `docker compose up -d`
-- [ ] 12.6 Atualizar o registro de verificação ao final da implementação da revisão
+- [x] 12.1 Atualizar e ampliar testes unitários, de store e de telas para cobrir todas as novas specs e preservar os cenários existentes; verificar `npm test`
+- [x] 12.2 Rodar `npm test` e `npm run build` e corrigir falhas; verificar que ambos terminam sem erros
+- [x] 12.3 Validar o OpenSpec com `openspec validate --all --strict --no-interactive`; verificar que o change passa
+- [x] 12.4 Atualizar e executar o roteiro de aceitação em Chrome real cobrindo modos manual e dia da grade, subtópicos opcionais, organizações de blocos, dia sem grade, registros por bloco, interrupção/recuperação, metas por escopo independentes, cascatas e os dois modais em cada remoção, tema e persistência; registrar o resultado
+- [x] 12.5 Reconstruir a imagem Docker e verificar `http://localhost:8080`, ausência de backend/recursos externos, migração de dados v1 e persistência no mesmo navegador após `docker compose down` e `docker compose up -d`
+- [x] 12.6 Atualizar o registro de verificação ao final da implementação da revisão
 
-## Registro de verificação (entrega inicial v1)
+## Registro de verificação (revisão v2)
 
-- Esta verificação cobre a entrega inicial (v1) antes da revisão de escopo. As tarefas 8–12 ainda não foram implementadas; este registro será atualizado após a implementação e a aceitação da revisão.
-- `npm test`: 15 arquivos de teste, 104 testes passando (inclui domínio, persistência, store, alarme, tema, telas, UI e integração).
+- `npm test`: 18 arquivos de teste, 175 testes passando (inclui domínio v2, migração v1 → v2, SQLite WASM/OPFS com fallback, store central, painel, planejamento, estudo multi-disciplina, registros, diálogos, tema, alarme e integração das telas).
 - `npm run build`: concluído sem erros (TypeScript + Vite).
-- `openspec validate --all --strict --no-interactive`: change `cronograma` aprovado.
-- Smoke test Docker: `docker compose config` sem volumes, serviço único `app` em `8080:80`; `/` e rota SPA `/planejamento` responderam HTTP 200; assets com cache imutável e `X-Content-Type-Options: nosniff`.
-- Aceitação em Chrome real (Playwright, 148 verificações aprovadas): cadastro/edição/remoção de disciplinas e subtópicos, validações pt-BR, grade semanal com sobreposição/adjacência/CRUD, metas com carga e somente prazo, timer com transições automáticas e alarme via Web Audio (6 bipes: 2 por transição), pausa de emergência congelando a contagem, retomada, encerramento manual como interrompida, totais do dia/acumulado/por disciplina, progresso de meta atualizado sem recarregar, seletor de data, tema claro/escuro com contraste 17:1 / 17,75:1 e persistência após recarga, nenhum recurso externo, navegação mobile pela gaveta e preservação do histórico após remover disciplina.
-- Persistência entre containers: após `docker compose down` (porta 8080 fora do ar) e `docker compose up -d`, o mesmo perfil de navegador manteve tema, disciplinas, dois registros, histórico e totais, sem restaurar a disciplina removida.
+- `openspec validate --all --strict --no-interactive`: changes `cronograma` e `multiplos-cronogramas` aprovados (4 INFO esperados sobre specs principais ausentes até o arquivamento em ordem).
+- Aceitação em Chrome real (Playwright com Chrome headless, 397 verificações aprovadas, Fases 1–10): Painel inicial com total consolidado, cards por cronograma, criação em `<dialog>` com validações pt-BR, bloqueios e banner de sessão ativa; contexto de seleção em memória (seleção abre Planejamento, recarga volta ao Painel); disciplinas/subtópicos/grade/metas isolados entre três cronogramas; metas múltiplas por escopo (disciplina inteira e subtópicos) com progresso independente e cascatas; fluxo de dois modais `<dialog>` em todas as remoções (foco inicial em Cancelar e Entendi, Esc/Cancelar sem alteração, mensagem contextual única, cascata com um único par de modais, sem alertas inline de sucesso); timer manual multi-disciplina (ordem, subtópico opcional, organizações alternada e uma disciplina por vez, presets salvos nas participantes, reordenação sem trocar preset); Dia da grade com `K-1` pausas automáticas, durações variáveis e presets preservados; pausa de emergência congelando a contagem; encerramento manual como `interrompida` (inclusive 0 s); conclusão automática como `concluida`; alarme Web Audio com 2 osciladores por transição (6 bipes na sessão manual e na do dia da grade); recuperação após recarga convertendo a sessão ativa em registro interrompido e bloqueios de troca/criação durante sessão ativa; registros por bloco com totais do dia, acumulado e por disciplina; tema claro/escuro com contraste 17:1 / 17,75:1; nenhum recurso externo nem erro de página/console.
+- Persistência e Docker: dados v2 gravados em OPFS (`cronograma-estudos.sqlite3`, 114688 bytes), preservados após `docker compose down` e `docker compose up -d` (container `cronograme-ai-app-1`, `http://localhost:8080` HTTP 200, compose sem volumes); migração automática v1 → v2 em perfil limpo criando "Meu cronograma" a partir de `cronograma:estado`, preservando backup em `cronograma:backup:v1`, convertendo sessão ativa v1 em interrompida e exibindo notificação única que some após recarga.
 - Limitação de ambiente: a execução visual foi automatizada em Chrome headless; o alarme sonoro foi verificado pela chamada ao Web Audio API e contagem de osciladores, não por audição humana.
 
 ## Workflow follow-up

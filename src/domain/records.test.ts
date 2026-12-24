@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  combinedDayTotal,
   computeDisciplineTotals,
   dayTotalSeconds,
   getGoalProgress,
+  goalScopeSeconds,
   goalStatusLabel,
+  panelSummary,
   sortRecordsNewestFirst,
   totalSecondsForDiscipline,
 } from './records';
-import type { AppState, Discipline, Goal, SessionRecord } from './types';
+import type { Cronograma, Discipline, Goal, SessionRecord } from './types';
 import { createInitialState } from './types';
 
 function discipline(id: string, name: string): Discipline {
@@ -25,6 +28,8 @@ function discipline(id: string, name: string): Discipline {
 function record(overrides: Partial<SessionRecord>): SessionRecord {
   return {
     id: 'r',
+    cronogramaId: 'c1',
+    cronogramaName: 'Faculdade',
     disciplineId: 'd1',
     disciplineName: 'Matemática',
     localDate: '2026-12-22',
@@ -36,11 +41,28 @@ function record(overrides: Partial<SessionRecord>): SessionRecord {
   };
 }
 
-describe('agregação de horas líquidas', () => {
-  const state: AppState = {
-    ...createInitialState(),
-    disciplines: [discipline('d1', 'Matemática'), discipline('d2', 'Física'), discipline('d3', 'Química')],
-    records: [
+function cronograma(overrides: Partial<Cronograma> = {}): Cronograma {
+  return {
+    id: 'c1',
+    name: 'Faculdade',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    disciplines: [],
+    scheduleEntries: [],
+    goals: [],
+    sessions: [],
+    ...overrides,
+  };
+}
+
+describe('agregação de horas líquidas do cronograma', () => {
+  const base = cronograma({
+    disciplines: [
+      discipline('d1', 'Matemática'),
+      discipline('d2', 'Física'),
+      discipline('d3', 'Química'),
+    ],
+    sessions: [
       record({
         id: 'r1',
         disciplineId: 'd1',
@@ -94,10 +116,10 @@ describe('agregação de horas líquidas', () => {
         status: 'concluida',
       }),
     ],
-  };
+  });
 
   it('soma sessões concluídas e interrompidas por disciplina, incluindo subtópicos diferentes', () => {
-    const totals = computeDisciplineTotals(state);
+    const totals = computeDisciplineTotals(base);
     expect(totals.find((item) => item.disciplineId === 'd1')).toEqual({
       disciplineId: 'd1',
       name: 'Matemática',
@@ -111,11 +133,11 @@ describe('agregação de horas líquidas', () => {
       totalSeconds: 0,
       removed: false,
     });
-    expect(totalSecondsForDiscipline(state, 'd1')).toBe(2100);
+    expect(totalSecondsForDiscipline(base, 'd1')).toBe(2100);
   });
 
   it('preserva disciplina removida com o nome do snapshot mais recente', () => {
-    const totals = computeDisciplineTotals(state);
+    const totals = computeDisciplineTotals(base);
     expect(totals.find((item) => item.disciplineId === 'removed')).toEqual({
       disciplineId: 'removed',
       name: 'História Antiga',
@@ -130,11 +152,11 @@ describe('agregação de horas líquidas', () => {
     ]);
   });
 
-  it('calcula o total geral de cada dia calendário local', () => {
-    expect(dayTotalSeconds(state.records, '2026-12-22')).toBe(1500 + 900 + 300);
-    expect(dayTotalSeconds(state.records, '2026-12-21')).toBe(600);
-    expect(dayTotalSeconds(state.records, '2026-12-20')).toBe(120);
-    expect(dayTotalSeconds(state.records, '2026-12-23')).toBe(0);
+  it('calcula o total líquido de cada dia calendário local', () => {
+    expect(dayTotalSeconds(base.sessions, '2026-12-22')).toBe(1500 + 900 + 300);
+    expect(dayTotalSeconds(base.sessions, '2026-12-21')).toBe(600);
+    expect(dayTotalSeconds(base.sessions, '2026-12-20')).toBe(120);
+    expect(dayTotalSeconds(base.sessions, '2026-12-23')).toBe(0);
   });
 
   it('atribui sessão que atravessa a meia-noite ao dia local de início', () => {
@@ -149,14 +171,46 @@ describe('agregação de horas líquidas', () => {
   });
 
   it('ordena o histórico do mais recente para o mais antigo', () => {
-    const ordered = sortRecordsNewestFirst(state.records);
+    const ordered = sortRecordsNewestFirst(base.sessions);
     expect(ordered.map((item) => item.id)).toEqual(['r3', 'r1', 'r5', 'r4', 'r2']);
   });
 });
 
-describe('progresso das metas', () => {
+describe('progresso das metas por escopo', () => {
   const today = '2026-12-22';
   const baseGoal: Goal = { id: 'g1', disciplineId: 'd1', targetMinutes: 600 };
+
+  const records: SessionRecord[] = [
+    record({ id: 'a', subtopicId: 's1', focusSeconds: 600 }),
+    record({ id: 'b', subtopicId: 's2', focusSeconds: 300 }),
+    record({ id: 'c', focusSeconds: 200 }),
+    record({ id: 'd', subtopicId: 's3', focusSeconds: 100 }),
+    record({ id: 'e', disciplineId: 'd2', subtopicId: 's1', focusSeconds: 999 }),
+  ];
+
+  it('soma todos os registros da disciplina em meta de disciplina inteira', () => {
+    expect(goalScopeSeconds(baseGoal, records)).toBe(1200);
+  });
+
+  it('soma apenas os subtópicos do escopo e ignora registros sem subtópico', () => {
+    const scoped: Goal = {
+      ...baseGoal,
+      subtopicIds: ['s1', 's2'],
+    };
+    expect(goalScopeSeconds(scoped, records)).toBe(900);
+    expect(goalScopeSeconds({ ...baseGoal, subtopicIds: ['s3'] }, records)).toBe(100);
+    expect(goalScopeSeconds({ ...baseGoal, subtopicIds: [] }, records)).toBe(1200);
+  });
+
+  it('mantém metas da mesma disciplina independentes', () => {
+    const whole: Goal = { id: 'gWhole', disciplineId: 'd1', targetMinutes: 10 };
+    const s3: Goal = { id: 'gS3', disciplineId: 'd1', subtopicIds: ['s3'], targetMinutes: 10 };
+    const wholeTotal = goalScopeSeconds(whole, records);
+    const s3Total = goalScopeSeconds(s3, records);
+    expect(getGoalProgress(whole, wholeTotal, today).achieved).toBe(true);
+    expect(getGoalProgress(s3, s3Total, today).achieved).toBe(false);
+    expect(getGoalProgress(s3, s3Total, today).percent).toBeCloseTo((100 / 600) * 100);
+  });
 
   it('exibe progresso parcial', () => {
     const progress = getGoalProgress({ ...baseGoal, deadline: '2026-12-31' }, 2 * 3600, today);
@@ -208,5 +262,108 @@ describe('progresso das metas', () => {
     const overdue = getGoalProgress(deadlineOnly, 0, '2027-01-01');
     expect(overdue.status).toBe('vencida');
     expect(overdue.overdue).toBe(true);
+  });
+});
+
+describe('resumo do Painel e total consolidado', () => {
+  const today = '2026-12-22';
+  const summaryCronograma = cronograma({
+    disciplines: [discipline('d1', 'Matemática')],
+    sessions: [
+      record({ id: 'rA', localDate: today, focusSeconds: 3600 }),
+      record({
+        id: 'rB',
+        localDate: today,
+        subtopicId: 's1',
+        focusSeconds: 600,
+        status: 'interrompida',
+      }),
+      record({
+        id: 'rC',
+        disciplineId: 'removed',
+        disciplineName: 'História',
+        localDate: today,
+        focusSeconds: 300,
+      }),
+      record({
+        id: 'rD',
+        localDate: '2026-12-21',
+        subtopicId: 's2',
+        focusSeconds: 1800,
+      }),
+    ],
+    goals: [
+      { id: 'g1', disciplineId: 'd1', targetMinutes: 60 },
+      { id: 'g2', disciplineId: 'd1', subtopicIds: ['s1'], targetMinutes: 200 },
+      { id: 'g3', disciplineId: 'd1', deadline: '2026-12-31' },
+      { id: 'g4', disciplineId: 'd1', targetMinutes: 1 },
+      { id: 'g5', disciplineId: 'd1', subtopicIds: ['s2'], targetMinutes: 10, deadline: '2026-12-01' },
+      {
+        id: 'g6',
+        disciplineId: 'd1',
+        subtopicIds: ['s1'],
+        targetMinutes: 20,
+        deadline: '2026-12-01',
+      },
+    ],
+  });
+
+  it('resume horas de hoje, total acumulado e metas com carga atingidas', () => {
+    expect(panelSummary(summaryCronograma, today)).toEqual({
+      todaySeconds: 4500,
+      totalSeconds: 6300,
+      goalsWithTarget: 5,
+      achievedGoals: 3,
+    });
+  });
+
+  it('indica ausência de metas com carga horária', () => {
+    const onlyDeadline = cronograma({
+      sessions: summaryCronograma.sessions,
+      goals: [{ id: 'g', disciplineId: 'd1', deadline: '2026-12-31' }],
+    });
+    const summary = panelSummary(onlyDeadline, today);
+    expect(summary.goalsWithTarget).toBe(0);
+    expect(summary.achievedGoals).toBe(0);
+    expect(summary.todaySeconds).toBe(4500);
+  });
+
+  it('soma zero para cronograma sem sessões', () => {
+    expect(panelSummary(cronograma(), today)).toEqual({
+      todaySeconds: 0,
+      totalSeconds: 0,
+      goalsWithTarget: 0,
+      achievedGoals: 0,
+    });
+  });
+
+  it('consolida o total do dia somando todos os cronogramas', () => {
+    const state = {
+      ...createInitialState(),
+      cronogramas: [
+        summaryCronograma,
+        cronograma({
+          id: 'c2',
+          name: 'Concurso',
+          sessions: [
+            record({
+              id: 'outro',
+              cronogramaId: 'c2',
+              localDate: today,
+              focusSeconds: 1200,
+              status: 'interrompida',
+            }),
+            record({
+              id: 'ontem',
+              cronogramaId: 'c2',
+              localDate: '2026-12-21',
+              focusSeconds: 500,
+            }),
+          ],
+        }),
+      ],
+    };
+    expect(combinedDayTotal(state, today)).toBe(5700);
+    expect(combinedDayTotal(state, '2026-12-25')).toBe(0);
   });
 });
