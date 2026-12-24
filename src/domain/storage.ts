@@ -135,6 +135,7 @@ CREATE TABLE IF NOT EXISTS meta (
 CREATE TABLE IF NOT EXISTS cronogramas (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  favorite INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   position INTEGER NOT NULL
@@ -241,10 +242,11 @@ function parseJsonColumn<T>(value: unknown, fallback: T): T {
 
 function readStateFromDb(db: Database): AppState {
   const cronogramaRows = db.selectObjects(
-    'SELECT id, name, created_at, updated_at FROM cronogramas ORDER BY position ASC',
+    'SELECT id, name, favorite, created_at, updated_at FROM cronogramas ORDER BY position ASC',
   ) as Array<{
     id: string;
     name: string;
+    favorite: number;
     created_at: string;
     updated_at: string;
   }>;
@@ -380,6 +382,7 @@ function readStateFromDb(db: Database): AppState {
   const cronogramas: Cronograma[] = cronogramaRows.map((row) => ({
     id: row.id,
     name: row.name,
+    favorite: Boolean(row.favorite),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     disciplines: disciplinesByCronograma.get(row.id) ?? [],
@@ -418,10 +421,11 @@ function writeStateToDb(db: Database, state: AppState): void {
     );
     state.cronogramas.forEach((cronograma, cronogramaIndex) => {
       db.exec({
-        sql: 'INSERT INTO cronogramas (id, name, created_at, updated_at, position) VALUES (?, ?, ?, ?, ?)',
+        sql: 'INSERT INTO cronogramas (id, name, favorite, created_at, updated_at, position) VALUES (?, ?, ?, ?, ?, ?)',
         bind: [
           cronograma.id,
           cronograma.name,
+          cronograma.favorite ? 1 : 0,
           cronograma.createdAt,
           cronograma.updatedAt,
           cronogramaIndex,
@@ -569,6 +573,7 @@ function isValidV2Shape(value: unknown): value is AppState {
       !isPlainRecord(cronograma) ||
       typeof cronograma.id !== 'string' ||
       typeof cronograma.name !== 'string' ||
+      typeof cronograma.favorite !== 'boolean' ||
       !Array.isArray(cronograma.disciplines) ||
       !Array.isArray(cronograma.scheduleEntries) ||
       !Array.isArray(cronograma.goals) ||
@@ -584,6 +589,13 @@ function isValidV2Shape(value: unknown): value is AppState {
 function fallbackInvalidState(warning: string): LoadResult {
   currentDb = openFreshSchemaDb();
   return { state: createInitialState(), warning, notice: null };
+}
+
+function hasFavoriteColumn(db: Database): boolean {
+  const columns = db.selectObjects('PRAGMA table_info(cronogramas)') as Array<{
+    name: string;
+  }>;
+  return columns.some((column) => column.name === 'favorite');
 }
 
 /**
@@ -607,9 +619,16 @@ export function loadState(): LoadResult {
         backupRawData(bytesToBase64(storedBytes));
         return fallbackInvalidState(WARNING_UNKNOWN_VERSION);
       }
+      // Bancos v2 criados antes da ampliação não têm a coluna favorite.
+      let upgradedFavorite = false;
+      if (!hasFavoriteColumn(db)) {
+        db.exec('ALTER TABLE cronogramas ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;');
+        upgradedFavorite = true;
+      }
       const state = readStateFromDb(db);
       if (!isValidV2Shape(state)) throw new Error('Estado local inválido.');
       currentDb = db;
+      if (upgradedFavorite) persistDatabaseBytes(db);
       return { state, warning: null, notice: null };
     } catch {
       try {

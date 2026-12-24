@@ -275,6 +275,7 @@ export function migrateV1State(
   const cronograma: Cronograma = {
     id: cronogramaId,
     name: cronogramaName,
+    favorite: false,
     createdAt: timestamp,
     updatedAt: timestamp,
     disciplines,

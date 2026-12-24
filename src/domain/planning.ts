@@ -48,6 +48,7 @@ export function addCronograma(
   const cronograma: Cronograma = {
     id,
     name: normalizeName(input.name),
+    favorite: false,
     createdAt: timestamp,
     updatedAt: timestamp,
     disciplines: [],
@@ -377,6 +378,131 @@ export function removeGoal(cronograma: Cronograma, goalId: string): DomainResult
       goals: cronograma.goals.filter((goal) => goal.id !== goalId),
     },
   };
+}
+
+/**
+ * Renomeia um cronograma validando nome obrigatório e único (ignorando o
+ * próprio cronograma), preservando createdAt e todos os dados aninhados.
+ */
+export function renameCronograma(
+  state: AppState,
+  id: string,
+  name: string,
+  now: number = Date.now(),
+): DomainResult<AppState> {
+  if (!state.cronogramas.some((cronograma) => cronograma.id === id)) {
+    return { ok: false, error: 'Cronograma não encontrado.' };
+  }
+  const error = validateCronogramaName(name, state.cronogramas, id);
+  if (error) return { ok: false, error };
+  const updatedAt = new Date(now).toISOString();
+  return {
+    ok: true,
+    value: {
+      ...state,
+      cronogramas: state.cronogramas.map((cronograma) =>
+        cronograma.id === id
+          ? { ...cronograma, name: normalizeName(name), updatedAt }
+          : cronograma,
+      ),
+    },
+  };
+}
+
+/** Altera apenas o indicador de favorito do cronograma, sem tocar no restante. */
+export function setCronogramaFavorite(
+  state: AppState,
+  id: string,
+  favorite: boolean,
+): DomainResult<AppState> {
+  if (!state.cronogramas.some((cronograma) => cronograma.id === id)) {
+    return { ok: false, error: 'Cronograma não encontrado.' };
+  }
+  return {
+    ok: true,
+    value: {
+      ...state,
+      cronogramas: state.cronogramas.map((cronograma) =>
+        cronograma.id === id ? { ...cronograma, favorite } : cronograma,
+      ),
+    },
+  };
+}
+
+/** Remove um cronograma e todos os seus dados aninhados. */
+export function removeCronograma(state: AppState, id: string): DomainResult<AppState> {
+  if (!state.cronogramas.some((cronograma) => cronograma.id === id)) {
+    return { ok: false, error: 'Cronograma não encontrado.' };
+  }
+  return {
+    ok: true,
+    value: {
+      ...state,
+      cronogramas: state.cronogramas.filter((cronograma) => cronograma.id !== id),
+    },
+  };
+}
+
+export type CronogramaSort = 'created-desc' | 'created-asc' | 'name-asc' | 'name-desc';
+export type CronogramaFilter = 'todos' | 'favoritos';
+
+function compareCronogramaNameText(a: Cronograma, b: Cronograma): number {
+  return a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' });
+}
+
+function compareCronogramaId(a: Cronograma, b: Cronograma): number {
+  return a.id.localeCompare(b.id);
+}
+
+function compareCronogramaNames(a: Cronograma, b: Cronograma): number {
+  const byName = compareCronogramaNameText(a, b);
+  return byName !== 0 ? byName : compareCronogramaId(a, b);
+}
+
+function compareCreatedAt(a: Cronograma, b: Cronograma): number {
+  const aTime = Date.parse(a.createdAt);
+  const bTime = Date.parse(b.createdAt);
+  const safeATime = Number.isNaN(aTime) ? 0 : aTime;
+  const safeBTime = Number.isNaN(bTime) ? 0 : bTime;
+  return safeATime - safeBTime;
+}
+
+/**
+ * Filtra (Todos/Favoritos) e ordena cronogramas mantendo favoritos sempre
+ * primeiro e aplicando o critério escolhido dentro de cada grupo, com
+ * desempate estável por nome (pt-BR) e id.
+ */
+export function sortCronogramas(
+  cronogramas: Cronograma[],
+  sort: CronogramaSort = 'created-desc',
+  filter: CronogramaFilter = 'todos',
+): Cronograma[] {
+  const visible =
+    filter === 'favoritos'
+      ? cronogramas.filter((cronograma) => cronograma.favorite)
+      : [...cronogramas];
+  return visible.sort((a, b) => {
+    const favoriteDiff = Number(b.favorite) - Number(a.favorite);
+    if (favoriteDiff !== 0) return favoriteDiff;
+    let primary = 0;
+    switch (sort) {
+      case 'created-asc':
+        primary = compareCreatedAt(a, b);
+        break;
+      case 'name-asc':
+        primary = compareCronogramaNameText(a, b);
+        break;
+      case 'name-desc':
+        primary = -compareCronogramaNameText(a, b);
+        break;
+      case 'created-desc':
+      default:
+        primary = compareCreatedAt(b, a);
+        break;
+    }
+    if (primary !== 0) return primary;
+    return compareCronogramaNames(a, b);
+  });
 }
 
 /**

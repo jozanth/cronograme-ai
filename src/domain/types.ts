@@ -132,6 +132,8 @@ export interface SessionSnapshot {
 export interface Cronograma {
   id: string;
   name: string;
+  /** Indicador de favorito; favoritos aparecem sempre antes no Painel. */
+  favorite: boolean;
   createdAt: string;
   updatedAt: string;
   disciplines: Discipline[];

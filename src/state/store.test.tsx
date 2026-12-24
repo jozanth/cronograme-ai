@@ -5,7 +5,10 @@ import {
   saveState,
   STATE_STORAGE_KEY,
 } from '../domain/storage';
+import { combinedDayTotal } from '../domain/records';
+import { localDate } from '../domain/time';
 import { advanceSession, createSessionSnapshot } from '../domain/timer';
+import { makeRecord } from '../test/fixtures';
 import {
   DEFAULT_TIMER_PRESET,
   type AppState,
@@ -32,6 +35,9 @@ function Probe() {
     <div>
       <p data-testid="cronogramas">
         {store.state.cronogramas.map((item) => item.name).join(', ')}
+      </p>
+      <p data-testid="combined-total">
+        {combinedDayTotal(store.state, localDate())}
       </p>
       <p data-testid="disciplines">
         {selected
@@ -98,6 +104,7 @@ function makeCronograma(
   return {
     id,
     name,
+    favorite: false,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     disciplines: [],
@@ -800,6 +807,255 @@ describe('navegação, seleção e bloqueios', () => {
       canCreate = getStore().requestCreateCronograma();
     });
     expect(canCreate).toBe(true);
+  });
+});
+
+describe('gerenciamento de cronogramas, registros e guardas de sessão no store', () => {
+  const today = localDate();
+
+  function seedManageable() {
+    const c1 = makeCronograma('c1', 'Faculdade', {
+      disciplines: [makeDiscipline('d1', 'Matemática'), makeDiscipline('d2', 'Física')],
+      goals: [{ id: 'g1', disciplineId: 'd1', targetMinutes: 20 }],
+      sessions: [
+        makeRecord({
+          id: 'r1',
+          cronograma: { id: 'c1', name: 'Faculdade' },
+          disciplineId: 'd1',
+          disciplineName: 'Matemática',
+          localDate: today,
+          startedAt: 1000,
+          focusSeconds: 900,
+          sessionId: 's1',
+          blockIndex: 0,
+        }),
+        makeRecord({
+          id: 'r2',
+          cronograma: { id: 'c1', name: 'Faculdade' },
+          disciplineId: 'd1',
+          disciplineName: 'Matemática',
+          localDate: today,
+          startedAt: 2000,
+          focusSeconds: 600,
+          sessionId: 's1',
+          blockIndex: 1,
+        }),
+        makeRecord({
+          id: 'r3',
+          cronograma: { id: 'c1', name: 'Faculdade' },
+          disciplineId: 'd2',
+          disciplineName: 'Física',
+          localDate: today,
+          startedAt: 3000,
+          focusSeconds: 300,
+        }),
+      ],
+    });
+    const c2 = makeCronograma('c2', 'Concurso', {
+      sessions: [
+        makeRecord({
+          id: 'r4',
+          cronograma: { id: 'c2', name: 'Concurso' },
+          disciplineId: 'x1',
+          disciplineName: 'Direito',
+          localDate: today,
+          startedAt: 4000,
+          focusSeconds: 600,
+        }),
+      ],
+    });
+    saveState(stateWith(c1, c2));
+  }
+
+  it('renomeia, favorita, exclui registros e cronograma, recalcula consolidado e persiste após recarga', () => {
+    seedManageable();
+    const first = renderStore();
+    expect(screen.getByTestId('combined-total')).toHaveTextContent('2400');
+
+    act(() => {
+      getStore().selectCronograma('c1');
+      getStore().navigate('painel');
+    });
+
+    let result = { ok: false } as { ok: boolean; error?: string };
+    act(() => {
+      result = getStore().setCronogramaFavorite('c2', true);
+    });
+    expect(result.ok).toBe(true);
+    expect(screen.getByTestId('panel-alert')).toHaveTextContent('');
+    expect(loadState().state.cronogramas.find((item) => item.id === 'c2')?.favorite).toBe(
+      true,
+    );
+
+    act(() => {
+      result = getStore().renameCronograma('c1', '  Novo   Nome ');
+    });
+    expect(result.ok).toBe(true);
+    let persisted = loadState().state;
+    const renamed = persisted.cronogramas.find((item) => item.id === 'c1');
+    expect(renamed?.name).toBe('Novo Nome');
+    expect(renamed?.createdAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(renamed?.disciplines).toHaveLength(2);
+    expect(renamed?.goals).toHaveLength(1);
+    expect(renamed?.sessions).toHaveLength(3);
+    expect(screen.getByTestId('cronogramas')).toHaveTextContent('Novo Nome, Concurso');
+
+    act(() => {
+      result = getStore().renameCronograma('c1', 'concurso');
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: 'Já existe um cronograma com esse nome.',
+    });
+    expect(loadState().state.cronogramas[0].name).toBe('Novo Nome');
+
+    act(() => {
+      result = getStore().removeRecords('c1', ['r1']);
+    });
+    expect(result.ok).toBe(true);
+    persisted = loadState().state;
+    const updated = persisted.cronogramas.find((item) => item.id === 'c1');
+    expect(updated?.sessions.map((item) => item.id)).toEqual(['r2', 'r3']);
+    expect(updated?.sessions[0].sessionId).toBe('s1');
+    expect(screen.getByTestId('combined-total')).toHaveTextContent('1500');
+    expect(screen.getByTestId('selected')).toHaveTextContent('c1');
+
+    first.unmount();
+    renderStore();
+    expect(screen.getByTestId('cronogramas')).toHaveTextContent('Novo Nome, Concurso');
+    expect(screen.getByTestId('combined-total')).toHaveTextContent('1500');
+    persisted = loadState().state;
+    expect(persisted.cronogramas.find((item) => item.id === 'c2')?.favorite).toBe(true);
+    expect(persisted.cronogramas.find((item) => item.id === 'c1')?.sessions).toHaveLength(2);
+
+    act(() => {
+      getStore().selectCronograma('c1');
+    });
+    expect(screen.getByTestId('selected')).toHaveTextContent('c1');
+    act(() => {
+      result = getStore().removeCronograma('c1');
+    });
+    expect(result.ok).toBe(true);
+    persisted = loadState().state;
+    expect(persisted.cronogramas.map((item) => item.id)).toEqual(['c2']);
+    expect(screen.getByTestId('selected')).toHaveTextContent('nenhum');
+    expect(screen.getByTestId('view')).toHaveTextContent('painel');
+    expect(screen.getByTestId('combined-total')).toHaveTextContent('600');
+  });
+
+  it('bloqueia renomear e excluir qualquer cronograma durante sessão ativa e permite favoritar', () => {
+    seedManageable();
+    renderStore();
+    const now = 5_000_000;
+    const preset = { focusMinutes: 25, breakMinutes: 5, pauses: 1 };
+    const c1 = loadState().state.cronogramas[0];
+    const snapshot = sessionSnapshot(
+      c1,
+      [{ id: 'd1', name: 'Matemática' }],
+      now,
+      'sess-ativa',
+      { preset },
+    );
+    act(() => {
+      getStore().selectCronograma('c1');
+      getStore().dispatch({ type: 'session/start', snapshot, preset, now });
+      getStore().navigate('painel');
+    });
+    expect(screen.getByTestId('active')).toHaveTextContent('sess-ativa');
+
+    let requested = true;
+    act(() => {
+      requested = getStore().requestRenameCronograma('c2');
+    });
+    expect(requested).toBe(false);
+    expect(screen.getByTestId('panel-alert')).toHaveTextContent(
+      'Conclua ou encerre a sessão ativa em "Faculdade" para renomear este cronograma.',
+    );
+    expect(screen.getByTestId('view')).toHaveTextContent('painel');
+
+    let result = { ok: true } as { ok: boolean; error?: string };
+    act(() => {
+      result = getStore().renameCronograma('c2', 'Outro');
+    });
+    expect(result).toEqual({
+      ok: false,
+      error:
+        'Conclua ou encerre a sessão ativa em "Faculdade" para renomear este cronograma.',
+    });
+    act(() => {
+      getStore().dispatch({
+        type: 'cronograma/rename',
+        cronogramaId: 'c2',
+        name: 'Outro',
+        now,
+      });
+    });
+    expect(loadState().state.cronogramas.map((item) => item.name)).toEqual([
+      'Faculdade',
+      'Concurso',
+    ]);
+
+    act(() => {
+      requested = getStore().requestRemoveCronograma('c1');
+    });
+    expect(requested).toBe(false);
+    expect(screen.getByTestId('panel-alert')).toHaveTextContent(
+      'Conclua ou encerre a sessão ativa em "Faculdade" para excluir este cronograma.',
+    );
+    act(() => {
+      result = getStore().removeCronograma('c2');
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe(
+      'Conclua ou encerre a sessão ativa em "Faculdade" para excluir este cronograma.',
+    );
+    act(() => {
+      getStore().dispatch({ type: 'cronograma/remove', cronogramaId: 'c2' });
+    });
+    expect(loadState().state.cronogramas).toHaveLength(2);
+
+    // Favoritar é permitido durante a sessão ativa.
+    act(() => {
+      result = getStore().setCronogramaFavorite('c2', true);
+    });
+    expect(result.ok).toBe(true);
+    expect(loadState().state.cronogramas.find((item) => item.id === 'c2')?.favorite).toBe(
+      true,
+    );
+    act(() => {
+      getStore().dispatch({
+        type: 'cronograma/favorite',
+        cronogramaId: 'c1',
+        favorite: true,
+      });
+    });
+    expect(loadState().state.cronogramas.find((item) => item.id === 'c1')?.favorite).toBe(
+      true,
+    );
+
+    // Encerrar a sessão libera renomear e excluir.
+    act(() => {
+      getStore().dispatch({
+        type: 'session/finish',
+        records: [],
+        sessionId: 'sess-ativa',
+      });
+    });
+    expect(screen.getByTestId('active')).toHaveTextContent('nenhuma');
+    act(() => {
+      requested = getStore().requestRenameCronograma('c2');
+      result = getStore().renameCronograma('c2', 'Outro');
+    });
+    expect(requested).toBe(true);
+    expect(result.ok).toBe(true);
+    expect(loadState().state.cronogramas[1].name).toBe('Outro');
+    act(() => {
+      requested = getStore().requestRemoveCronograma('c2');
+      result = getStore().removeCronograma('c2');
+    });
+    expect(requested).toBe(true);
+    expect(result.ok).toBe(true);
+    expect(loadState().state.cronogramas.map((item) => item.id)).toEqual(['c1']);
   });
 });
 

@@ -7,6 +7,8 @@ import {
   goalScopeSeconds,
   goalStatusLabel,
   panelSummary,
+  removeSessionRecords,
+  selectedRecordsSummary,
   sortRecordsNewestFirst,
   totalSecondsForDiscipline,
 } from './records';
@@ -45,6 +47,7 @@ function cronograma(overrides: Partial<Cronograma> = {}): Cronograma {
   return {
     id: 'c1',
     name: 'Faculdade',
+    favorite: false,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     disciplines: [],
@@ -365,5 +368,154 @@ describe('resumo do Painel e total consolidado', () => {
     };
     expect(combinedDayTotal(state, today)).toBe(5700);
     expect(combinedDayTotal(state, '2026-12-25')).toBe(0);
+  });
+});
+
+describe('exclusão de registros individual e em lote', () => {
+  const today = '2026-12-22';
+
+  function cronogramaComSessoes(): Cronograma {
+    return cronograma({
+      id: 'c1',
+      disciplines: [discipline('d1', 'Matemática'), discipline('d2', 'Física')],
+      goals: [
+        { id: 'g1', disciplineId: 'd1', targetMinutes: 30 },
+        { id: 'g2', disciplineId: 'd2', targetMinutes: 60 },
+      ],
+      sessions: [
+        record({
+          id: 'a',
+          cronogramaId: 'c1',
+          disciplineId: 'd1',
+          disciplineName: 'Matemática',
+          localDate: today,
+          startedAt: 1000,
+          endedAt: 2000,
+          focusSeconds: 1500,
+          sessionId: 'sess1',
+          blockIndex: 0,
+        }),
+        record({
+          id: 'b',
+          cronogramaId: 'c1',
+          disciplineId: 'd2',
+          disciplineName: 'Física',
+          localDate: today,
+          startedAt: 2000,
+          endedAt: 3000,
+          focusSeconds: 900,
+          sessionId: 'sess1',
+          blockIndex: 1,
+        }),
+        record({
+          id: 'c',
+          cronogramaId: 'c1',
+          disciplineId: 'd1',
+          disciplineName: 'Matemática',
+          localDate: today,
+          startedAt: 4000,
+          endedAt: 5000,
+          focusSeconds: 600,
+          sessionId: 'sess2',
+          blockIndex: 0,
+        }),
+      ],
+    });
+  }
+
+  it('resume quantidade e tempo líquido total dos selecionados', () => {
+    const baseCronograma = cronogramaComSessoes();
+    expect(selectedRecordsSummary(baseCronograma, ['a'])).toEqual({
+      count: 1,
+      totalSeconds: 1500,
+    });
+    expect(selectedRecordsSummary(baseCronograma, ['a', 'b', 'nope'])).toEqual({
+      count: 2,
+      totalSeconds: 2400,
+    });
+    expect(selectedRecordsSummary(baseCronograma, [])).toEqual({ count: 0, totalSeconds: 0 });
+    expect(selectedRecordsSummary(baseCronograma, ['nope'])).toEqual({
+      count: 0,
+      totalSeconds: 0,
+    });
+  });
+
+  it('remove registro individual preservando blocos irmãos da mesma sessão', () => {
+    const baseCronograma = cronogramaComSessoes();
+    const result = removeSessionRecords(baseCronograma, ['a']);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.sessions.map((item) => item.id)).toEqual(['b', 'c']);
+    expect(result.value.sessions[0].sessionId).toBe('sess1');
+    expect(baseCronograma.sessions.map((item) => item.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('remove vários registros em lote e ignora IDs inexistentes', () => {
+    const baseCronograma = cronogramaComSessoes();
+    const batch = removeSessionRecords(baseCronograma, ['a', 'c', 'nope']);
+    expect(batch.ok).toBe(true);
+    if (!batch.ok) return;
+    expect(batch.value.sessions.map((item) => item.id)).toEqual(['b']);
+
+    const none = removeSessionRecords(baseCronograma, ['nope']);
+    expect(none.ok).toBe(true);
+    if (!none.ok) return;
+    expect(none.value.sessions).toEqual(baseCronograma.sessions);
+
+    const noneLeft = removeSessionRecords(baseCronograma, ['a', 'b', 'c']);
+    expect(noneLeft.ok).toBe(true);
+    if (!noneLeft.ok) return;
+    expect(noneLeft.value.sessions).toEqual([]);
+  });
+
+  it('recalcula totais, progresso das metas e resumo consolidado após exclusões', () => {
+    const baseCronograma = cronogramaComSessoes();
+    expect(panelSummary(baseCronograma, today)).toEqual({
+      todaySeconds: 3000,
+      totalSeconds: 3000,
+      goalsWithTarget: 2,
+      achievedGoals: 1,
+    });
+
+    const afterIndividual = removeSessionRecords(baseCronograma, ['a']);
+    expect(afterIndividual.ok).toBe(true);
+    if (!afterIndividual.ok) return;
+    const after = afterIndividual.value;
+    expect(dayTotalSeconds(after.sessions, today)).toBe(1500);
+    expect(totalSecondsForDiscipline(after, 'd1')).toBe(600);
+    expect(totalSecondsForDiscipline(after, 'd2')).toBe(900);
+    expect(
+      computeDisciplineTotals(after).find((item) => item.disciplineId === 'd1')?.totalSeconds,
+    ).toBe(600);
+    expect(
+      getGoalProgress(after.goals[0], goalScopeSeconds(after.goals[0], after.sessions), today)
+        .achieved,
+    ).toBe(false);
+    expect(
+      getGoalProgress(after.goals[1], goalScopeSeconds(after.goals[1], after.sessions), today)
+        .achieved,
+    ).toBe(false);
+    expect(panelSummary(after, today)).toEqual({
+      todaySeconds: 1500,
+      totalSeconds: 1500,
+      goalsWithTarget: 2,
+      achievedGoals: 0,
+    });
+
+    const other = cronograma({
+      id: 'c2',
+      name: 'Concurso',
+      sessions: [
+        record({
+          id: 'other',
+          cronogramaId: 'c2',
+          localDate: today,
+          focusSeconds: 300,
+          status: 'interrompida',
+        }),
+      ],
+    });
+    expect(combinedDayTotal({ cronogramas: [baseCronograma, other] }, today)).toBe(3300);
+    expect(combinedDayTotal({ cronogramas: [after, other] }, today)).toBe(1800);
   });
 });

@@ -20,12 +20,16 @@ import {
   removeGoal,
   removeScheduleEntry,
   removeSubtopic,
+  renameCronograma as renameCronogramaInState,
+  removeCronograma as removeCronogramaInState,
   saveGoal,
+  setCronogramaFavorite as setCronogramaFavoriteInState,
   setSubtopicsEnabled,
   updateDiscipline,
   updateScheduleEntry,
   updateSubtopic,
 } from '../domain/planning';
+import { removeSessionRecords } from '../domain/records';
 import { advanceSession, recoverInterruptedSession } from '../domain/timer';
 import { loadState, saveState } from '../domain/storage';
 import { createId } from '../domain/time';
@@ -52,6 +56,10 @@ export interface NavigationState {
 
 export type AppAction =
   | { type: 'cronograma/add'; name: string; now?: number; id?: string }
+  | { type: 'cronograma/rename'; cronogramaId: string; name: string; now?: number }
+  | { type: 'cronograma/favorite'; cronogramaId: string; favorite: boolean }
+  | { type: 'cronograma/remove'; cronogramaId: string }
+  | { type: 'records/remove'; cronogramaId: string; recordIds: string[] }
   | {
       type: 'discipline/add';
       cronogramaId: string;
@@ -187,6 +195,37 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         action.id,
       );
       return result.ok ? result.value : state;
+    }
+    case 'cronograma/rename': {
+      if (state.activeSession) return state;
+      const result = renameCronogramaInState(
+        state,
+        action.cronogramaId,
+        action.name,
+        action.now,
+      );
+      return result.ok ? result.value : state;
+    }
+    case 'cronograma/favorite': {
+      const result = setCronogramaFavoriteInState(
+        state,
+        action.cronogramaId,
+        action.favorite,
+      );
+      return result.ok ? result.value : state;
+    }
+    case 'cronograma/remove': {
+      if (state.activeSession) return state;
+      const result = removeCronogramaInState(state, action.cronogramaId);
+      return result.ok ? result.value : state;
+    }
+    case 'records/remove': {
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(
+        state,
+        removeSessionRecords(cronograma, action.recordIds),
+      );
     }
     case 'discipline/add': {
       const cronograma = findCronograma(state, action.cronogramaId);
@@ -459,6 +498,26 @@ export interface CreateCronogramaResult {
   error?: string;
 }
 
+export interface CronogramaActionResult {
+  ok: boolean;
+  error?: string;
+}
+
+function sessionBlockMessage(
+  state: Pick<AppState, 'activeSession'>,
+  verb: 'renomear' | 'excluir' | 'criar um novo' | 'trocar de',
+): string | null {
+  if (!state.activeSession) return null;
+  const originName = state.activeSession.cronogramaName ?? 'outro cronograma';
+  if (verb === 'criar um novo') {
+    return `Conclua ou encerre a sessão ativa em "${originName}" para criar um novo cronograma.`;
+  }
+  if (verb === 'trocar de') {
+    return `Conclua ou encerre a sessão ativa em "${originName}" para trocar de cronograma.`;
+  }
+  return `Conclua ou encerre a sessão ativa em "${originName}" para ${verb} este cronograma.`;
+}
+
 export interface AppStoreValue {
   state: AppState;
   dispatch: Dispatch<AppAction>;
@@ -475,6 +534,18 @@ export interface AppStoreValue {
   selectCronograma: (cronogramaId: string) => boolean;
   requestCreateCronograma: () => boolean;
   createCronograma: (name: string) => CreateCronogramaResult;
+  requestRenameCronograma: (cronogramaId: string) => boolean;
+  requestRemoveCronograma: (cronogramaId: string) => boolean;
+  renameCronograma: (cronogramaId: string, name: string) => CronogramaActionResult;
+  setCronogramaFavorite: (
+    cronogramaId: string,
+    favorite: boolean,
+  ) => CronogramaActionResult;
+  removeCronograma: (cronogramaId: string) => CronogramaActionResult;
+  removeRecords: (
+    cronogramaId: string,
+    recordIds: string[],
+  ) => CronogramaActionResult;
   resumeActiveSession: () => void;
 }
 
@@ -629,6 +700,119 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     return { ok: true, id };
   }, []);
 
+  const requestRenameCronograma = useCallback((cronogramaId: string) => {
+    const current = latestAppRef.current;
+    if (!findCronograma(current, cronogramaId)) return false;
+    const message = sessionBlockMessage(current, 'renomear');
+    if (message) {
+      setPanelAlert(message);
+      return false;
+    }
+    setPanelAlert(null);
+    return true;
+  }, []);
+
+  const requestRemoveCronograma = useCallback((cronogramaId: string) => {
+    const current = latestAppRef.current;
+    if (!findCronograma(current, cronogramaId)) return false;
+    const message = sessionBlockMessage(current, 'excluir');
+    if (message) {
+      setPanelAlert(message);
+      return false;
+    }
+    setPanelAlert(null);
+    return true;
+  }, []);
+
+  const renameCronograma = useCallback(
+    (cronogramaId: string, name: string): CronogramaActionResult => {
+      const current = latestAppRef.current;
+      const message = sessionBlockMessage(current, 'renomear');
+      if (message) {
+        setPanelAlert(message);
+        return { ok: false, error: message };
+      }
+      const now = Date.now();
+      const result = renameCronogramaInState(current, cronogramaId, name, now);
+      if (!result.ok) return { ok: false, error: result.error };
+      const action: AppAction = {
+        type: 'cronograma/rename',
+        cronogramaId,
+        name,
+        now,
+      };
+      latestAppRef.current = result.value;
+      dispatch(action);
+      setPanelAlert(null);
+      return { ok: true };
+    },
+    [],
+  );
+
+  const setCronogramaFavorite = useCallback(
+    (cronogramaId: string, favorite: boolean): CronogramaActionResult => {
+      const current = latestAppRef.current;
+      const result = setCronogramaFavoriteInState(current, cronogramaId, favorite);
+      if (!result.ok) return { ok: false, error: result.error };
+      const action: AppAction = {
+        type: 'cronograma/favorite',
+        cronogramaId,
+        favorite,
+      };
+      latestAppRef.current = result.value;
+      dispatch(action);
+      return { ok: true };
+    },
+    [],
+  );
+
+  const removeCronograma = useCallback(
+    (cronogramaId: string): CronogramaActionResult => {
+      const current = latestAppRef.current;
+      const message = sessionBlockMessage(current, 'excluir');
+      if (message) {
+        setPanelAlert(message);
+        return { ok: false, error: message };
+      }
+      const result = removeCronogramaInState(current, cronogramaId);
+      if (!result.ok) return { ok: false, error: result.error };
+      const action: AppAction = { type: 'cronograma/remove', cronogramaId };
+      latestAppRef.current = result.value;
+      dispatch(action);
+      if (navigationRef.current.selectedCronogramaId === cronogramaId) {
+        navigationRef.current = { view: 'painel' };
+        setNavigation({ view: 'painel' });
+      }
+      setPanelAlert(null);
+      return { ok: true };
+    },
+    [],
+  );
+
+  const removeRecords = useCallback(
+    (cronogramaId: string, recordIds: string[]): CronogramaActionResult => {
+      const current = latestAppRef.current;
+      const cronograma = findCronograma(current, cronogramaId);
+      if (!cronograma) {
+        return { ok: false, error: 'Cronograma não encontrado.' };
+      }
+      const result = removeSessionRecords(cronograma, recordIds);
+      if (!result.ok) return { ok: false, error: result.error };
+      if (result.value.sessions.length === cronograma.sessions.length) {
+        return { ok: true };
+      }
+      const action: AppAction = {
+        type: 'records/remove',
+        cronogramaId,
+        recordIds,
+      };
+      latestAppRef.current = replaceCronograma(current, result.value);
+      dispatch(action);
+      return { ok: true };
+    },
+    [],
+  );
+
   const resumeActiveSession = useCallback(() => {
     const current = latestAppRef.current;
     const active = current.activeSession;
@@ -663,6 +847,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         selectCronograma,
         requestCreateCronograma,
         createCronograma,
+        requestRenameCronograma,
+        requestRemoveCronograma,
+        renameCronograma,
+        setCronogramaFavorite,
+        removeCronograma,
+        removeRecords,
         resumeActiveSession,
       }}
     >

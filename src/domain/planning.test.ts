@@ -11,8 +11,12 @@ import {
   removeGoal,
   removeScheduleEntry,
   removeSubtopic,
+  removeCronograma,
+  renameCronograma,
   saveGoal,
+  setCronogramaFavorite,
   setSubtopicsEnabled,
+  sortCronogramas,
   updateDiscipline,
   updateScheduleEntry,
   updateSubtopic,
@@ -35,6 +39,7 @@ function makeCronograma(overrides: Partial<Cronograma> = {}): Cronograma {
   return {
     id: 'c1',
     name: 'Faculdade',
+    favorite: false,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     disciplines: [],
@@ -72,6 +77,7 @@ describe('cronogramas no estado', () => {
     expect(state.cronogramas[0]).toEqual({
       id: 'c1',
       name: 'Faculdade de Medicina',
+      favorite: false,
       createdAt: new Date(now).toISOString(),
       updatedAt: new Date(now).toISOString(),
       disciplines: [],
@@ -558,5 +564,221 @@ describe('metas no cronograma', () => {
     );
     const saved = wholeScopeWithIds.goals[0];
     expect(saved.subtopicIds).toBeUndefined();
+  });
+});
+
+describe('gerenciamento, ordenação e filtro de cronogramas', () => {
+  function stateWithCronogramas(...cronogramas: Cronograma[]): AppState {
+    return { ...createInitialState(), cronogramas };
+  }
+
+  const richCronograma = makeCronograma({
+    id: 'c1',
+    name: 'Faculdade',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-02T00:00:00.000Z',
+    disciplines: [
+      {
+        id: 'd1',
+        name: 'Matemática',
+        subtopicsEnabled: true,
+        subtopics: [{ id: 's1', name: 'Álgebra' }],
+        timerPreset: { focusMinutes: 30, breakMinutes: 5, pauses: 2 },
+        createdAt: 10,
+        updatedAt: 20,
+      },
+    ],
+    scheduleEntries: [
+      {
+        id: 'e1',
+        dayOfWeek: 1,
+        startMinutes: 480,
+        endMinutes: 540,
+        disciplineId: 'd1',
+        subtopicId: 's1',
+      },
+    ],
+    goals: [{ id: 'g1', disciplineId: 'd1', subtopicIds: ['s1'], targetMinutes: 60 }],
+    sessions: [legacyRecord],
+  });
+
+  it('renomeia validando nome, ignorando o próprio cronograma e preservando dados e createdAt', () => {
+    const state = stateWithCronogramas(
+      richCronograma,
+      makeCronograma({ id: 'c2', name: 'Concurso' }),
+    );
+    const now = Date.UTC(2026, 11, 22, 12, 0, 0);
+    const renamed = expectOk(renameCronograma(state, 'c1', '  Novo   Nome ', now));
+    const updated = renamed.cronogramas[0];
+    expect(updated.name).toBe('Novo Nome');
+    expect(updated.createdAt).toBe(richCronograma.createdAt);
+    expect(updated.updatedAt).toBe(new Date(now).toISOString());
+    expect(updated.disciplines).toEqual(richCronograma.disciplines);
+    expect(updated.scheduleEntries).toEqual(richCronograma.scheduleEntries);
+    expect(updated.goals).toEqual(richCronograma.goals);
+    expect(updated.sessions).toEqual(richCronograma.sessions);
+    expect(updated.favorite).toBe(false);
+    expect(renamed.cronogramas[1]).toBe(state.cronogramas[1]);
+    expect(state.cronogramas[0].name).toBe('Faculdade');
+
+    // O próprio cronograma é ignorado na checagem (mesmo nome com caixa diferente).
+    expect(renameCronograma(state, 'c1', 'FACULDADE', now).ok).toBe(true);
+    expect(renameCronograma(state, 'c1', '   ', now)).toEqual({
+      ok: false,
+      error: 'Informe o nome do cronograma.',
+    });
+    expect(renameCronograma(state, 'c1', ' concurso ', now)).toEqual({
+      ok: false,
+      error: 'Já existe um cronograma com esse nome.',
+    });
+    expect(renameCronograma(state, 'nope', 'Outro', now)).toEqual({
+      ok: false,
+      error: 'Cronograma não encontrado.',
+    });
+  });
+
+  it('favorita e desfavorita alterando apenas o booleano favorite', () => {
+    const state = stateWithCronogramas(
+      richCronograma,
+      makeCronograma({ id: 'c2', name: 'Concurso' }),
+    );
+    const favorited = expectOk(setCronogramaFavorite(state, 'c1', true));
+    expect(favorited.cronogramas[0]).toEqual({ ...richCronograma, favorite: true });
+    expect(favorited.cronogramas[1]).toBe(state.cronogramas[1]);
+    expect(state.cronogramas[0].favorite).toBe(false);
+
+    const unfavorited = expectOk(setCronogramaFavorite(favorited, 'c1', false));
+    expect(unfavorited.cronogramas[0]).toEqual(richCronograma);
+    expect(setCronogramaFavorite(state, 'nope', true)).toEqual({
+      ok: false,
+      error: 'Cronograma não encontrado.',
+    });
+  });
+
+  it('exclui o cronograma inteiro com todos os dados aninhados', () => {
+    const state = stateWithCronogramas(
+      richCronograma,
+      makeCronograma({ id: 'c2', name: 'Concurso' }),
+    );
+    const removed = expectOk(removeCronograma(state, 'c1'));
+    expect(removed.cronogramas.map((item) => item.id)).toEqual(['c2']);
+    expect(removed.cronogramas[0]).toBe(state.cronogramas[1]);
+    expect(state.cronogramas).toHaveLength(2);
+    expect(removeCronograma(removed, 'c2').ok).toBe(true);
+    expect(expectOk(removeCronograma(removed, 'c2')).cronogramas).toEqual([]);
+    expect(removeCronograma(state, 'nope')).toEqual({
+      ok: false,
+      error: 'Cronograma não encontrado.',
+    });
+  });
+
+  it('ordena favoritos sempre primeiro por data de criação e por nome pt-BR com desempate estável', () => {
+    const favoritoZebra = makeCronograma({
+      id: 'f1',
+      name: 'Zebra',
+      favorite: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const favoritoAlgebraA = makeCronograma({
+      id: 'f2',
+      name: 'Álgebra',
+      favorite: true,
+      createdAt: '2026-03-01T00:00:00.000Z',
+    });
+    const favoritoAlgebraB = makeCronograma({
+      id: 'f3',
+      name: 'algebra',
+      favorite: true,
+      createdAt: '2026-03-01T00:00:00.000Z',
+    });
+    const biologia = makeCronograma({
+      id: 'n1',
+      name: 'Biologia',
+      createdAt: '2026-02-01T00:00:00.000Z',
+    });
+    const fisica = makeCronograma({
+      id: 'n2',
+      name: 'Física',
+      createdAt: '2026-04-01T00:00:00.000Z',
+    });
+    const quimica = makeCronograma({
+      id: 'n3',
+      name: 'Química',
+      createdAt: '2026-02-01T00:00:00.000Z',
+    });
+    const all = [favoritoZebra, biologia, favoritoAlgebraB, fisica, quimica, favoritoAlgebraA];
+    const originalIds = all.map((item) => item.id);
+
+    expect(sortCronogramas(all).map((item) => item.id)).toEqual([
+      'f2',
+      'f3',
+      'f1',
+      'n2',
+      'n1',
+      'n3',
+    ]);
+    expect(sortCronogramas(all, 'created-desc').map((item) => item.id)).toEqual([
+      'f2',
+      'f3',
+      'f1',
+      'n2',
+      'n1',
+      'n3',
+    ]);
+    expect(sortCronogramas(all, 'created-asc').map((item) => item.id)).toEqual([
+      'f1',
+      'f2',
+      'f3',
+      'n1',
+      'n3',
+      'n2',
+    ]);
+    expect(sortCronogramas(all, 'name-asc').map((item) => item.id)).toEqual([
+      'f2',
+      'f3',
+      'f1',
+      'n1',
+      'n2',
+      'n3',
+    ]);
+    expect(sortCronogramas(all, 'name-desc').map((item) => item.id)).toEqual([
+      'f1',
+      'f2',
+      'f3',
+      'n3',
+      'n2',
+      'n1',
+    ]);
+    expect(all.map((item) => item.id)).toEqual(originalIds);
+  });
+
+  it('filtra somente favoritos mantendo a ordenação escolhida', () => {
+    const favoritoB = makeCronograma({
+      id: 'f1',
+      name: 'Zebra',
+      favorite: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const favoritoA = makeCronograma({
+      id: 'f2',
+      name: 'Álgebra',
+      favorite: true,
+      createdAt: '2026-02-01T00:00:00.000Z',
+    });
+    const normal = makeCronograma({
+      id: 'n1',
+      name: 'Biologia',
+      createdAt: '2026-03-01T00:00:00.000Z',
+    });
+    const all = [favoritoB, normal, favoritoA];
+    expect(sortCronogramas(all, 'name-asc', 'favoritos').map((item) => item.id)).toEqual([
+      'f2',
+      'f1',
+    ]);
+    expect(sortCronogramas(all, 'created-asc', 'favoritos').map((item) => item.id)).toEqual([
+      'f1',
+      'f2',
+    ]);
+    expect(sortCronogramas([normal], 'created-desc', 'favoritos')).toEqual([]);
   });
 });

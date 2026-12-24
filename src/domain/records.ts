@@ -1,3 +1,4 @@
+import type { DomainResult } from './planning';
 import type { AppState, Cronograma, Goal, SessionRecord } from './types';
 
 /** Total líquido acumulado de uma disciplina (inclui disciplinas removidas). */
@@ -228,4 +229,47 @@ export function combinedDayTotal(
     (sum, cronograma) => sum + dayTotalSeconds(cronograma.sessions, todayLocalDate),
     0,
   );
+}
+
+export interface SelectedRecordsSummary {
+  count: number;
+  totalSeconds: number;
+}
+
+/**
+ * Resumo dos registros selecionados (existentes no cronograma) para o texto de
+ * confirmação da exclusão: quantidade e tempo líquido total em segundos.
+ */
+export function selectedRecordsSummary(
+  cronograma: Pick<Cronograma, 'sessions'>,
+  recordIds: string[],
+): SelectedRecordsSummary {
+  const ids = new Set(recordIds);
+  let count = 0;
+  let totalSeconds = 0;
+  for (const record of cronograma.sessions) {
+    if (!ids.has(record.id)) continue;
+    count += 1;
+    totalSeconds += Math.max(0, record.focusSeconds);
+  }
+  return { count, totalSeconds };
+}
+
+/**
+ * Remove do cronograma apenas os registros cujos ids estão na lista,
+ * preservando os demais blocos (inclusive da mesma sessão). IDs inexistentes
+ * são ignorados; totais e metas são derivados de sessions e recalculados.
+ */
+export function removeSessionRecords(
+  cronograma: Cronograma,
+  recordIds: string[],
+): DomainResult<Cronograma> {
+  const ids = new Set(recordIds);
+  return {
+    ok: true,
+    value: {
+      ...cronograma,
+      sessions: cronograma.sessions.filter((record) => !ids.has(record.id)),
+    },
+  };
 }

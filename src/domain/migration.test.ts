@@ -83,6 +83,7 @@ describe('migração v1 → v2', () => {
         {
           id: 'cron-new',
           name: 'Meu cronograma',
+          favorite: false,
           createdAt: timestamp,
           updatedAt: timestamp,
           disciplines: legacyV1().disciplines as never,
@@ -263,5 +264,17 @@ describe('migração v1 → v2', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.state.cronogramas[0].id).toMatch(/^cron_/);
+    expect(result.state.cronogramas[0].favorite).toBe(false);
+  });
+
+  it('inicia cronograma migrado como não favorito mesmo com campo legado inesperado', () => {
+    const result = migrateV1State(
+      legacyV1({ favorite: true, cronogramas: [{ favorite: true }] }),
+      { cronogramaId: 'cron-new', now: NOW },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.state.cronogramas).toHaveLength(1);
+    expect(result.state.cronogramas[0].favorite).toBe(false);
   });
 });

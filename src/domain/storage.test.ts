@@ -24,6 +24,7 @@ function sampleState(): AppState {
   const c1 = {
     id: 'c1',
     name: 'Faculdade',
+    favorite: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-02T00:00:00.000Z',
     disciplines: [
@@ -91,6 +92,7 @@ function sampleState(): AppState {
   const c2 = {
     id: 'c2',
     name: 'Concurso',
+    favorite: false,
     createdAt: '2026-02-01T00:00:00.000Z',
     updatedAt: '2026-02-01T00:00:00.000Z',
     disciplines: [
@@ -226,6 +228,80 @@ describe('armazenamento local SQLite v2', () => {
     expect(result.warning).toBeNull();
     expect(result.notice).toBeNull();
     expect(result.state).toEqual(state);
+    expect(result.state.cronogramas.map((item) => item.favorite)).toEqual([true, false]);
+  });
+
+  it('abre banco v2 legado sem coluna favorite e adiciona a coluna com padrão falso', async () => {
+    const sqlite3 = await initSqlite();
+    const db = new sqlite3.oo1.DB(':memory:');
+    db.exec(`
+      CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE cronogramas (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        position INTEGER NOT NULL
+      );
+      CREATE TABLE disciplines (
+        cronograma_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+        subtopics_enabled INTEGER NOT NULL, subtopics_json TEXT NOT NULL,
+        timer_preset_json TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL,
+        position INTEGER NOT NULL, PRIMARY KEY (cronograma_id, id)
+      );
+      CREATE TABLE schedule_entries (
+        cronograma_id TEXT NOT NULL, id TEXT NOT NULL, day_of_week INTEGER NOT NULL,
+        start_minutes INTEGER NOT NULL, end_minutes INTEGER NOT NULL, discipline_id TEXT NOT NULL,
+        subtopic_id TEXT, position INTEGER NOT NULL, PRIMARY KEY (cronograma_id, id)
+      );
+      CREATE TABLE goals (
+        cronograma_id TEXT NOT NULL, id TEXT NOT NULL, discipline_id TEXT NOT NULL,
+        subtopic_ids_json TEXT, target_minutes INTEGER, deadline TEXT,
+        position INTEGER NOT NULL, PRIMARY KEY (cronograma_id, id)
+      );
+      CREATE TABLE session_records (
+        cronograma_id TEXT NOT NULL, id TEXT NOT NULL, cronograma_name TEXT NOT NULL,
+        discipline_id TEXT NOT NULL, discipline_name TEXT NOT NULL, subtopic_id TEXT,
+        subtopic_name TEXT, local_date TEXT NOT NULL, started_at REAL NOT NULL,
+        ended_at REAL NOT NULL, focus_seconds INTEGER NOT NULL, status TEXT NOT NULL,
+        session_id TEXT, block_index INTEGER, position INTEGER NOT NULL,
+        PRIMARY KEY (cronograma_id, id)
+      );
+      CREATE TABLE active_session (
+        id INTEGER PRIMARY KEY CHECK (id = 1), cronograma_id TEXT NOT NULL,
+        cronograma_name TEXT NOT NULL, data_json TEXT NOT NULL
+      );
+      INSERT INTO cronogramas (id, name, created_at, updated_at, position)
+      VALUES ('c1', 'Faculdade', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 0);
+      INSERT INTO disciplines VALUES ('c1', 'd1', 'Matemática', 0, '[]',
+        '{"focusMinutes":25,"breakMinutes":5,"pauses":1}', 1, 1, 0);
+    `);
+    db.exec('PRAGMA user_version = 2;');
+    const bytes = sqlite3.capi.sqlite3_js_db_export(db.pointer!);
+    db.close();
+    const encoded = bytesToBase64(bytes);
+    window.localStorage.setItem(SQLITE_FALLBACK_KEY, encoded);
+
+    const result = loadState();
+    expect(result.warning).toBeNull();
+    expect(result.state.cronogramas).toHaveLength(1);
+    expect(result.state.cronogramas[0].favorite).toBe(false);
+    expect(result.state.cronogramas[0].disciplines[0].name).toBe('Matemática');
+    expect(window.localStorage.getItem(STATE_BACKUP_KEY)).toBeNull();
+    // A coluna foi persistida pelo ALTER TABLE, então uma nova leitura não falha.
+    expect(loadState().state.cronogramas[0].favorite).toBe(false);
+  });
+
+  it('persiste alternância de favorite no round-trip', () => {
+    const state = sampleState();
+    const updated: AppState = {
+      ...state,
+      cronogramas: state.cronogramas.map((item) =>
+        item.id === 'c2' ? { ...item, favorite: true } : item,
+      ),
+    };
+    expect(saveState(updated)).toBe(true);
+    expect(loadState().state.cronogramas.map((item) => item.favorite)).toEqual([true, true]);
   });
 
   it('inicia vazio e sem aviso quando não há dados salvos', () => {
