@@ -1,4 +1,4 @@
-# Spec Delta
+﻿# Spec Delta
 
 ## Purpose
 
@@ -118,11 +118,11 @@ As entradas da grade do dia selecionado MUST ser ordenadas pelo horário de iní
 - **THEN** o sistema prepara três blocos de foco e define automaticamente duas pausas entre eles
 
 ### Requirement: Sequência de foco e intervalos
-Uma sessão SHALL executar blocos de foco e intervalos conforme o plano confirmado, sempre iniciando e terminando em foco. No modo manual, `N` pausas MUST produzir `N` intervalos e `N + 1` blocos de foco; no modo Dia da grade, `K` entradas MUST produzir `K` blocos de foco e `K - 1` intervalos. A sessão termina automaticamente ao concluir o último bloco de foco.
+Uma sessão SHALL executar blocos de foco e intervalos conforme o plano confirmado, sempre iniciando e terminando em foco. No modo manual, `N` pausas MUST produzir `N` intervalos e `N + 1` blocos de foco; no modo Dia da grade, `K` entradas MUST produzir `K` blocos de foco e `K - 1` intervalos. Ao finalizar um bloco que não seja o último bloco de foco, o sistema MUST aguardar ação do usuário para iniciar o próximo bloco. O último bloco de foco MUST encerrar a sessão automaticamente ao terminar.
 
 #### Scenario: Sessão manual com duas pausas
 - **WHEN** uma sessão manual é iniciada com quantidade de pausas igual a 2
-- **THEN** executa, nesta ordem, foco, intervalo, foco, intervalo, foco, e encerra ao final do último foco
+- **THEN** o plano executa foco, intervalo, foco, intervalo e foco; após cada bloco que não seja o último foco, o próximo só inicia quando o usuário acionar o início
 
 #### Scenario: Sessão manual sem pausas
 - **WHEN** uma sessão manual é iniciada com quantidade de pausas igual a 0
@@ -130,43 +130,70 @@ Uma sessão SHALL executar blocos de foco e intervalos conforme o plano confirma
 
 #### Scenario: Sessão pelo dia da grade com dois blocos
 - **WHEN** uma sessão é iniciada pelo modo Dia da grade com dois blocos
-- **THEN** executa o primeiro bloco de foco, um intervalo e o segundo bloco de foco, encerrando ao final do último
+- **THEN** o primeiro bloco de foco aguarda ação do usuário para iniciar o intervalo, o intervalo aguarda ação do usuário para iniciar o segundo foco, e o segundo foco encerra a sessão ao final
 
 ### Requirement: Exibição da fase e do tempo restante
-Durante a sessão ativa, o sistema SHALL exibir a disciplina e o subtópico do bloco em foco (ou do próximo bloco durante um intervalo), a fase atual (foco ou intervalo), a contagem regressiva em minutos e segundos do bloco atual e o progresso de blocos de foco no formato "Bloco X de Y".
+Durante a sessão ativa, o sistema SHALL exibir a disciplina e o subtópico do bloco atual ou do próximo bloco, a fase atual (foco, intervalo ou aguardando início), a contagem regressiva em minutos e segundos do bloco em andamento e o progresso de blocos de foco no formato "Bloco X de Y".
 
-#### Scenario: Contagem regressiva do bloco
+#### Scenario: Contagem regressiva do bloco em andamento
 - **WHEN** um bloco de foco ou intervalo está em andamento
-- **THEN** a contagem regressiva exibida diminui a cada segundo até zerar e então a fase transita automaticamente
+- **THEN** a contagem regressiva exibida diminui a cada segundo até zerar
+
+#### Scenario: Aguardar início do próximo bloco
+- **WHEN** um bloco de foco ou intervalo termina e ainda há próximo bloco na sessão
+- **THEN** o sistema exibe estado de espera com indicação clara do próximo bloco e não inicia a contagem regressiva até o usuário confirmar o início
 
 #### Scenario: Indicar progresso de blocos
-- **WHEN** a sessão com Y blocos de foco está em andamento
-- **THEN** o sistema indica qual bloco de foco está em curso (ou qual é o próximo, durante o intervalo) e o total de blocos da sessão
+- **WHEN** a sessão com Y blocos de foco está em andamento ou aguardando o próximo bloco
+- **THEN** o sistema indica qual bloco de foco está em curso (ou qual é o próximo) e o total de blocos da sessão
 
 #### Scenario: Identificar disciplina e subtópico do bloco
-- **WHEN** um bloco de foco vinculado a uma disciplina com subtópico está em curso
+- **WHEN** um bloco vinculado a uma disciplina com subtópico está em curso ou aguardando início
 - **THEN** a tela exibe a disciplina e o subtópico daquele bloco
 
 ### Requirement: Alarme sonoro
-O sistema SHALL emitir um alarme sonoro ao final de cada bloco, tanto nas viradas entre foco e intervalo quanto ao final do último bloco de foco, sem exigir interação do usuário no momento do toque.
+O sistema SHALL emitir o som padrão `alarm_sound.mp3` ao final de cada bloco, tanto nos blocos de foco quanto nos intervalos, inclusive no último bloco de foco. O alarme MUST tocar sem exigir interação no momento do término; se o áudio não puder ser reproduzido, o sistema SHALL manter a mudança de estado com aviso visual em pt-BR.
 
-#### Scenario: Alarme na virada de foco para intervalo
-- **WHEN** um bloco de foco termina e ainda há intervalos ou focos restantes
-- **THEN** o alarme toca e a sessão transita automaticamente para a próxima fase
+#### Scenario: Alarme ao finalizar bloco de foco com próximo intervalo
+- **WHEN** um bloco de foco termina e há um intervalo seguinte
+- **THEN** o som `alarm_sound.mp3` toca e a sessão entra em estado de espera para iniciar o intervalo
 
-#### Scenario: Alarme na virada de intervalo para foco
-- **WHEN** um bloco de intervalo termina
-- **THEN** o alarme toca e a sessão transita automaticamente para o próximo bloco de foco
+#### Scenario: Alarme ao finalizar intervalo
+- **WHEN** um bloco de intervalo termina e há um próximo bloco de foco
+- **THEN** o som `alarm_sound.mp3` toca e a sessão entra em estado de espera para iniciar o próximo bloco de foco
 
 #### Scenario: Alarme no fim da sessão
 - **WHEN** o último bloco de foco termina
-- **THEN** o alarme toca e a sessão é marcada como concluída
+- **THEN** o som `alarm_sound.mp3` toca e a sessão é marcada como concluída
+
+#### Scenario: Falha ao reproduzir o alarme
+- **WHEN** o navegador bloqueia ou falha ao reproduzir `alarm_sound.mp3` no término de um bloco
+- **THEN** o sistema exibe aviso visual em pt-BR e mantém a transição de estado do bloco
+
+### Requirement: Início manual do próximo bloco
+Após o término de qualquer bloco que não seja o último bloco de foco, o sistema SHALL exigir que o usuário pressione um botão para iniciar o próximo bloco. O botão MUST indicar claramente se o próximo bloco é um intervalo ou um foco, e a contagem do próximo bloco só MUST começar após essa ação.
+
+#### Scenario: Iniciar intervalo após bloco de foco
+- **WHEN** um bloco de foco termina e existe intervalo seguinte
+- **THEN** o sistema exibe ação para iniciar o intervalo e só inicia a contagem do intervalo quando o usuário a aciona
+
+#### Scenario: Iniciar foco após intervalo
+- **WHEN** um intervalo termina e existe próximo bloco de foco
+- **THEN** o sistema exibe ação para iniciar o foco e só inicia a contagem do foco quando o usuário a aciona
+
+#### Scenario: Não exigir início após o último bloco
+- **WHEN** o último bloco de foco termina
+- **THEN** o sistema não exibe ação para iniciar próximo bloco e conclui a sessão
+
+#### Scenario: Não contar tempo enquanto aguarda início
+- **WHEN** a sessão está aguardando o usuário iniciar o próximo bloco
+- **THEN** nenhum segundo do intervalo ou do próximo foco é contabilizado até o início confirmado
 
 ### Requirement: Pausa de emergência
-Durante uma sessão ativa, o sistema SHALL oferecer um botão de pausa de emergência que congela o timer geral (fase atual e tempo restante) e, ao ser acionado novamente, retoma a contagem do mesmo ponto. O tempo em que o timer permanecer congelado MUST ser desconsiderado do tempo líquido estudado.
+Durante uma sessão ativa com contagem em andamento, o sistema SHALL oferecer um botão de pausa de emergência que congela o timer geral (fase atual e tempo restante) e, ao ser acionado novamente, retoma a contagem do mesmo ponto. O tempo em que o timer permanecer congelado MUST ser desconsiderado do tempo líquido estudado. Enquanto a sessão estiver aguardando o usuário iniciar o próximo bloco, a pausa de emergência MUST ficar indisponível.
 
 #### Scenario: Congelar o timer
-- **WHEN** o usuário aciona a pausa de emergência durante um bloco ativo
+- **WHEN** o usuário aciona a pausa de emergência durante um bloco em andamento
 - **THEN** a contagem regressiva é interrompida e a interface indica que o timer está congelado
 
 #### Scenario: Retomar o timer
@@ -176,6 +203,10 @@ Durante uma sessão ativa, o sistema SHALL oferecer um botão de pausa de emerg�
 #### Scenario: Tempo congelado não conta
 - **WHEN** o timer permanece congelado pela pausa de emergência por qualquer período
 - **THEN** esse período não é somado ao tempo líquido estudado da sessão
+
+#### Scenario: Pausa de emergência indisponível na espera do próximo bloco
+- **WHEN** a sessão está aguardando o usuário iniciar o próximo bloco
+- **THEN** o controle de pausa de emergência não fica disponível para ação
 
 #### Scenario: Pausa de emergência indisponível após o fim
 - **WHEN** a sessão é concluída ou encerrada
@@ -196,9 +227,13 @@ O sistema SHALL permitir ao usuário encerrar manualmente uma sessão ativa. Ao 
 - **WHEN** o usuário aciona o encerramento durante um intervalo
 - **THEN** o timer para imediatamente e a sessão é finalizada com status interrompida, sem registrar tempo de intervalo
 
+#### Scenario: Encerramento manual enquanto aguarda próximo bloco
+- **WHEN** o usuário aciona o encerramento enquanto a sessão aguarda o início do próximo bloco
+- **THEN** o timer permanece parado e a sessão é finalizada com status interrompida, sem contabilizar tempo do bloco não iniciado
+
 #### Scenario: Sessão encerrada não aceita novos controles
 - **WHEN** a sessão já foi finalizada como concluída ou interrompida
-- **THEN** não é possível retomar, pausar ou encerrar essa sessão novamente
+- **THEN** não é possível retomar, pausar, iniciar próximo bloco ou encerrar essa sessão novamente
 
 ### Requirement: Recuperação de sessão ativa
 Ao carregar o app com uma sessão ainda ativa persistida, o sistema MUST finalizá-la como sessão interrompida usando o último estado salvo, preservando os blocos já concluídos e contabilizando o foco parcial do bloco de foco em curso, sem duplicar registros.
@@ -210,6 +245,10 @@ Ao carregar o app com uma sessão ainda ativa persistida, o sistema MUST finaliz
 #### Scenario: Recarregar durante um intervalo
 - **WHEN** o app é recarregado com uma sessão ativa salva durante um intervalo
 - **THEN** a sessão é finalizada como interrompida, os blocos concluídos permanecem registrados e nenhum registro adicional é criado para o intervalo
+
+#### Scenario: Recarregar enquanto aguarda início do próximo bloco
+- **WHEN** o app é recarregado com uma sessão ativa salva aguardando o usuário iniciar o próximo bloco
+- **THEN** a sessão é finalizada como interrompida, os blocos concluídos permanecem registrados e nenhum tempo do bloco não iniciado é contabilizado
 
 #### Scenario: Recarregar novamente sem duplicar registros
 - **WHEN** o app é recarregado mais de uma vez após a recuperação da sessão ativa

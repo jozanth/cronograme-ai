@@ -109,3 +109,12 @@
 - Implementar e validar as tarefas 8–12 desta revisão em código e testes.
 - Arquivar o change após os requisitos de revisão do projeto serem atendidos.
 - Validar o resultado arquivado com `openspec validate --all --strict --no-interactive`.
+
+## 13. Revisão: alarme MP3 e início manual do próximo bloco
+
+- [ ] 13.1 Atualizar o domínio do timer para estado de espera entre blocos (`pendingPhase`), sem transição automática para o próximo bloco; só concluir automaticamente o último bloco de foco
+- [ ] 13.2 Adicionar ação pura/dispatch para iniciar manualmente o próximo bloco (intervalo ou foco) somente após confirmação do usuário
+- [ ] 13.3 Substituir o bipe por `alarm_sound.mp3` como som padrão (asset estático em `public/`), mantendo desbloqueio no gesto de início e fallback visual em pt-BR quando o áudio falhar
+- [ ] 13.4 Atualizar a UI de Estudar para tocar o alarme ao final de cada bloco, exibir estado de espera e mostrar botão "Iniciar intervalo" / "Iniciar foco" (exceto no último bloco)
+- [ ] 13.5 Ajustar persistência/recuperação para o estado de espera (reload mantém regra de interrupção, sem contar tempo do bloco não iniciado)
+- [ ] 13.6 Atualizar testes (domínio, alarme, store, telas/integração) e rodar `npm test`, `npm run build` e `openspec validate --all --strict --no-interactive`
