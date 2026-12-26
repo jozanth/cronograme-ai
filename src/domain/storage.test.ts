@@ -20,6 +20,47 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+function base64ToBytes(value: string): Uint8Array {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+async function rewriteStoredBlockTransitionMode(value: string | null): Promise<void> {
+  const encoded = window.localStorage.getItem(SQLITE_FALLBACK_KEY);
+  if (!encoded) throw new Error('Banco local ausente para o teste.');
+  const bytes = base64ToBytes(encoded);
+  const sqlite3 = await initSqlite();
+  const db = new sqlite3.oo1.DB(':memory:');
+  const pointer = sqlite3.wasm.allocFromTypedArray(bytes);
+  const flags =
+    sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE |
+    sqlite3.capi.SQLITE_DESERIALIZE_RESIZEABLE;
+  const result = sqlite3.capi.sqlite3_deserialize(
+    db.pointer!,
+    'main',
+    pointer,
+    bytes.length,
+    bytes.length,
+    flags,
+  );
+  if (result !== 0) throw new Error('Falha ao abrir banco do teste.');
+  if (value === null) {
+    db.exec("DELETE FROM meta WHERE key = 'block_transition_mode'");
+  } else {
+    db.exec({
+      sql: 'INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)',
+      bind: ['block_transition_mode', value],
+    });
+  }
+  const updated = sqlite3.capi.sqlite3_js_db_export(db.pointer!);
+  db.close();
+  window.localStorage.setItem(SQLITE_FALLBACK_KEY, bytesToBase64(updated));
+}
+
 function sampleState(): AppState {
   const c1 = {
     id: 'c1',
@@ -136,6 +177,7 @@ function sampleState(): AppState {
     schemaVersion: SCHEMA_VERSION,
     cronogramas: [c1, c2],
     activeSession: { ...activeSession, heartbeatAt: NOW + 5000 },
+    blockTransitionMode: 'automatic',
   };
 }
 
@@ -304,6 +346,37 @@ describe('armazenamento local SQLite v2', () => {
     expect(loadState().state.cronogramas.map((item) => item.favorite)).toEqual([true, true]);
   });
 
+  it('normaliza preferência ausente em banco v2 para manual sem alterar dados nem schema', async () => {
+    const original = sampleState();
+    expect(saveState(original)).toBe(true);
+    await rewriteStoredBlockTransitionMode(null);
+
+    const result = loadState();
+    expect(result.warning).toBeNull();
+    expect(result.state.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(result.state.blockTransitionMode).toBe('manual');
+    expect(result.state.cronogramas).toEqual(original.cronogramas);
+    expect(result.state.activeSession).toEqual(original.activeSession);
+    expect(window.localStorage.getItem(STATE_BACKUP_KEY)).toBeNull();
+  });
+
+  it('normaliza preferência inválida em banco v2 para manual mantendo os dados', async () => {
+    const original = sampleState();
+    expect(saveState(original)).toBe(true);
+    await rewriteStoredBlockTransitionMode('manual-invalido');
+
+    const first = loadState();
+    expect(first.warning).toBeNull();
+    expect(first.state.blockTransitionMode).toBe('manual');
+    expect(first.state.cronogramas).toEqual(original.cronogramas);
+    expect(first.state.activeSession).toEqual(original.activeSession);
+
+    expect(saveState({ ...original, blockTransitionMode: 'manual' })).toBe(true);
+    const reloaded = loadState();
+    expect(reloaded.state.blockTransitionMode).toBe('manual');
+    expect(reloaded.state.cronogramas).toEqual(original.cronogramas);
+  });
+
   it('inicia vazio e sem aviso quando não há dados salvos', () => {
     const result = loadState();
     expect(result.warning).toBeNull();
@@ -356,6 +429,7 @@ describe('migração automática de dados legados v1 no carregamento', () => {
     expect(result.warning).toBeNull();
     expect(result.notice).toBe(MIGRATION_NOTICE);
     expect(result.state.schemaVersion).toBe(2);
+    expect(result.state.blockTransitionMode).toBe('manual');
     expect(result.state.cronogramas).toHaveLength(1);
 
     const cronograma = result.state.cronogramas[0];

@@ -1,5 +1,6 @@
 import { createId } from './time';
 import {
+  DEFAULT_BLOCK_TRANSITION_MODE,
   SCHEMA_VERSION,
   type AppState,
   type Cronograma,
@@ -300,6 +301,7 @@ export function migrateV1State(
       schemaVersion: SCHEMA_VERSION,
       cronogramas: [cronograma],
       activeSession,
+      blockTransitionMode: DEFAULT_BLOCK_TRANSITION_MODE,
     },
     notice: MIGRATION_NOTICE,
   };

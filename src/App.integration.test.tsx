@@ -62,7 +62,7 @@ describe('Integração das telas do app', () => {
       target: { value: '1' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
 
     act(() => {
       vi.advanceTimersByTime(60_000);
@@ -149,5 +149,77 @@ describe('Integração das telas do app', () => {
     const persistedRows = within(screen.getByRole('table')).getAllByRole('row');
     expect(within(persistedRows[1]).getByText('Matemática')).toBeInTheDocument();
     expect(within(persistedRows[1]).getByText('Concluída')).toBeInTheDocument();
+  });
+
+  it('compartilha a preferência de transição entre cronogramas, aplica no Automático e restaura após recarregar', () => {
+    seedState(
+      makeState([
+        makeCronograma('c1', 'Faculdade', {
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 0 },
+            }),
+          ],
+        }),
+        makeCronograma('c2', 'Concurso', {
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 1 },
+            }),
+          ],
+        }),
+      ]),
+    );
+    const { unmount } = render(<App />);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Selecionar cronograma Faculdade' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Estudar' }));
+    expect(screen.getByRole('radio', { name: 'Manual' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Automático' }));
+    expect(screen.getByRole('radio', { name: 'Automático' })).toBeChecked();
+    expect(loadState().state.blockTransitionMode).toBe('automatic');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Painel' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Selecionar cronograma Concurso' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Estudar' }));
+    expect(screen.getByRole('radio', { name: 'Automático' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Manual' })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    expect(screen.getByLabelText('Foco (minutos)')).toHaveValue(1);
+    expect(screen.getByLabelText('Intervalo (minutos)')).toHaveValue(1);
+    expect(screen.getByLabelText('Quantidade de pausas')).toHaveValue(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.queryByText('Aguardando')).not.toBeInTheDocument();
+    expect(screen.getByText('Intervalo')).toBeInTheDocument();
+    expect(loadState().state.activeSession).toMatchObject({
+      cronogramaId: 'c2',
+      phase: 'intervalo',
+      pendingPhase: null,
+    });
+    expect(
+      loadState().state.cronogramas.find((item) => item.id === 'c2')?.sessions,
+    ).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Encerrar sessão' }));
+    expect(screen.getByText('Sessão encerrada como interrompida')).toBeInTheDocument();
+
+    unmount();
+    render(<App />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Selecionar cronograma Faculdade' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Estudar' }));
+    expect(screen.getByRole('radio', { name: 'Automático' })).toBeChecked();
+    expect(loadState().state.blockTransitionMode).toBe('automatic');
   });
 });

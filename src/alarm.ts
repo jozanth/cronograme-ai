@@ -24,6 +24,8 @@ type AudioConstructor = new (src?: string) => AlarmAudioLike;
 let alarmAudio: AlarmAudioLike | null = null;
 /** Cancela a limpeza assíncrona do desbloqueio se outra reprodução começar. */
 let primeToken = 0;
+/** Identifica a reprodução vigente; parar invalida callbacks de erro pendentes. */
+let playbackToken = 0;
 
 function getAudioConstructor(): AudioConstructor | null {
   const globalScope = globalThis as typeof globalThis & { Audio?: AudioConstructor };
@@ -112,18 +114,29 @@ export function playAlarm(onPlaybackError?: () => void): boolean {
     const audio = ensureAlarmAudio();
     if (!audio) return false;
     primeToken += 1;
+    const token = ++playbackToken;
     safePauseAndRewind(audio);
     audio.muted = false;
     const result = audio.play();
     if (isPromiseLike(result)) {
       void Promise.resolve(result).catch(() => {
-        onPlaybackError?.();
+        if (token === playbackToken) onPlaybackError?.();
       });
     }
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * Para o alarme imediatamente, pausando e rebobinando o elemento atual sem
+ * descartar o desbloqueio. No-op quando ainda não há áudio criado.
+ */
+export function stopAlarm(): void {
+  playbackToken += 1;
+  if (!alarmAudio) return;
+  safePauseAndRewind(alarmAudio);
 }
 
 /** Verdadeiro se o elemento de áudio já foi criado/desbloqueado. */
@@ -142,4 +155,5 @@ export function resetAlarm(): void {
   }
   alarmAudio = null;
   primeToken += 1;
+  playbackToken += 1;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { playAlarm, unlockAlarm } from '../alarm';
+import { playAlarm, stopAlarm, unlockAlarm } from '../alarm';
 import {
   ArrowPathIcon,
   BellIcon,
@@ -56,6 +56,7 @@ import {
 } from '../domain/time';
 import {
   DEFAULT_TIMER_PRESET,
+  type BlockTransitionMode,
   type Cronograma,
   type SessionSnapshot,
   type SessionStatus,
@@ -120,6 +121,7 @@ export function EstudarScreen() {
 function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
   const { state, dispatch, navigate } = useAppStore();
   const activeSession = state.activeSession;
+  const transitionMode = state.blockTransitionMode;
 
   const [mode, setMode] = useState<'manual' | 'grade'>('manual');
 
@@ -153,20 +155,31 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
     if (!sounded) setAlarmNotice(fallback);
   };
 
-  const markBlockEnded = (snapshot: SessionSnapshot, fallback: string) => {
+  const announceBlockTransition = (snapshot: SessionSnapshot, fallback: string) => {
     const pending = getPendingPhase(snapshot);
-    if (pending === null) return;
-    const key = `${snapshot.id}:${snapshot.blockIndex}:${pending}:${snapshot.phaseStartedAt}`;
+    const key =
+      pending !== null
+        ? `${snapshot.id}:${snapshot.blockIndex}:${pending}:${snapshot.phaseStartedAt}`
+        : `${snapshot.id}:auto:${snapshot.phase}:${snapshot.blockIndex}:${snapshot.phaseStartedAt}`;
     if (transitionKeyRef.current === key) return;
     transitionKeyRef.current = key;
     triggerAlarm(fallback);
-    setPhaseNotice(
-      pending === 'intervalo' ? WAITING_INTERVAL_NOTICE : WAITING_FOCUS_NOTICE,
-    );
+    if (pending !== null) {
+      setPhaseNotice(
+        pending === 'intervalo' ? WAITING_INTERVAL_NOTICE : WAITING_FOCUS_NOTICE,
+      );
+    } else {
+      setPhaseNotice(null);
+    }
+  };
+
+  const handleTransitionModeChange = (mode: BlockTransitionMode) => {
+    dispatch({ type: 'preferences/block-transition-mode', mode });
   };
 
   // Motor do timer: recalcula o estado a partir de timestamps a cada 250 ms.
-  // Na espera pelo próximo bloco a contagem fica parada até a ação do usuário.
+  // Na espera pelo próximo bloco a contagem fica parada até a ação do usuário,
+  // inclusive se a preferência for trocada para Automático durante a espera.
   useEffect(() => {
     if (!activeSession || activeSession.frozenAt !== null) return;
     if (isWaitingForNextBlock(activeSession)) return;
@@ -174,7 +187,11 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
     const tick = () => {
       const currentTime = Date.now();
       setNow(currentTime);
-      const advanced = advanceSession(activeSession, currentTime);
+      const advanced = advanceSession(
+        activeSession,
+        currentTime,
+        transitionMode,
+      );
 
       if (advanced.completed) {
         if (finishedRef.current === activeSession.id) return;
@@ -197,7 +214,7 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
       }
 
       if (advanced.transitions > 0) {
-        markBlockEnded(advanced.snapshot, ALARM_UNAVAILABLE_TRANSITION);
+        announceBlockTransition(advanced.snapshot, ALARM_UNAVAILABLE_TRANSITION);
         dispatch({
           type: 'session/advance',
           snapshot: advanced.snapshot,
@@ -210,7 +227,7 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
     tick();
     const timer = window.setInterval(tick, 250);
     return () => window.clearInterval(timer);
-  }, [activeSession, dispatch]);
+  }, [activeSession, dispatch, transitionMode]);
 
   const startSession = (
     blocks: Parameters<typeof createSessionSnapshot>[0]['blocks'],
@@ -247,6 +264,7 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
     const currentTime = Date.now();
     const started = startPendingPhase(activeSession, currentTime);
     if (started === activeSession) return;
+    stopAlarm();
     setNow(currentTime);
     setPhaseNotice(null);
     dispatch({ type: 'session/start-next', snapshot: started });
@@ -399,7 +417,11 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
     setNow(currentTime);
 
     if (activeSession.frozenAt === null) {
-      const frozen = freezeSession(activeSession, currentTime);
+      const frozen = freezeSession(
+        activeSession,
+        currentTime,
+        transitionMode,
+      );
       if (frozen.completed) {
         if (finishedRef.current === activeSession.id) return;
         finishedRef.current = activeSession.id;
@@ -419,7 +441,7 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
         return;
       }
       if (isWaitingForNextBlock(frozen.snapshot)) {
-        markBlockEnded(frozen.snapshot, ALARM_UNAVAILABLE_TRANSITION);
+        announceBlockTransition(frozen.snapshot, ALARM_UNAVAILABLE_TRANSITION);
         dispatch({
           type: 'session/advance',
           snapshot: frozen.snapshot,
@@ -427,6 +449,9 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
           completed: false,
         });
         return;
+      }
+      if (frozen.transitions > 0) {
+        announceBlockTransition(frozen.snapshot, ALARM_UNAVAILABLE_TRANSITION);
       }
       dispatch({
         type: 'session/advance',
@@ -447,9 +472,14 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
     if (!activeSession) return;
     if (finishedRef.current === activeSession.id) return;
     finishedRef.current = activeSession.id;
+    stopAlarm();
     const currentTime = Date.now();
     setNow(currentTime);
-    const result = finishSessionManually(activeSession, currentTime);
+    const result = finishSessionManually(
+      activeSession,
+      currentTime,
+      transitionMode,
+    );
     dispatch({
       type: 'session/finish',
       records: result.records,
@@ -467,6 +497,44 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
 
   return (
     <div className="space-y-6">
+      <Card className="p-4 sm:p-5">
+        <fieldset className="space-y-3">
+          <legend className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+            Transição entre blocos
+          </legend>
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+              <input
+                type="radio"
+                name="block-transition-mode"
+                value="manual"
+                checked={transitionMode === 'manual'}
+                onChange={() => handleTransitionModeChange('manual')}
+                className="size-4 accent-brand-500"
+              />
+              Manual
+            </label>
+            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+              <input
+                type="radio"
+                name="block-transition-mode"
+                value="automatic"
+                checked={transitionMode === 'automatic'}
+                onChange={() => handleTransitionModeChange('automatic')}
+                className="size-4 accent-brand-500"
+              />
+              Automático
+            </label>
+          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Preferência global para todos os cronogramas, salva neste navegador. No modo
+            Manual, o alarme toca e a sessão aguarda você iniciar o próximo bloco; no modo
+            Automático, o próximo bloco começa sozinho ao término do bloco. Uma espera já
+            aberta permanece até você iniciar o bloco pendente.
+          </p>
+        </fieldset>
+      </Card>
+
       {!activeSession && lastResult ? (
         <Alert
           tone={lastResult.status === 'concluida' ? 'success' : 'info'}
@@ -885,10 +953,11 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
                 )}
                 <p>
                   O alarme toca ao final de cada bloco (foco ou intervalo, inclusive no
-                  último foco). Após cada bloco, exceto o último foco, a contagem fica
-                  aguardando você tocar em &ldquo;Iniciar intervalo&rdquo; ou
-                  &ldquo;Iniciar foco&rdquo; para começar o próximo bloco. O último foco
-                  encerra a sessão automaticamente.
+                  último foco).{' '}
+                  {transitionMode === 'manual'
+                    ? 'No modo Manual, após cada bloco, exceto o último foco, a contagem fica aguardando você tocar em “Iniciar intervalo” ou “Iniciar foco” para começar o próximo bloco.'
+                    : 'No modo Automático, o próximo bloco começa sozinho ao final de cada bloco, exceto o último foco, sem esperar ação sua.'}{' '}
+                  O último foco encerra a sessão automaticamente.
                 </p>
                 <p>
                   A pausa de emergência congela o timer sem contar esse período como tempo
@@ -924,6 +993,7 @@ function ActiveSessionView({
   const { state } = useAppStore();
   const activeSession = state.activeSession;
   if (!activeSession) return null;
+  const transitionMode = state.blockTransitionMode;
 
   const displayBlock = currentDisplayBlock(activeSession);
   const pendingPhase = getPendingPhase(activeSession);
@@ -942,7 +1012,7 @@ function ActiveSessionView({
   const remaining = getRemainingSeconds(activeSession, now);
   const progress = getPhaseProgress(activeSession, now);
   const block = focusBlockProgress(activeSession);
-  const accumulated = calculateFocusSeconds(activeSession, now);
+  const accumulated = calculateFocusSeconds(activeSession, now, transitionMode);
   const countdown = formatCountdown(remaining);
   const phaseSeconds = currentPhaseSeconds(activeSession);
   const pauseCount = Math.max(0, activeSession.blocks.length - 1);
@@ -1134,13 +1204,23 @@ function ActiveSessionView({
                 {pauseCount}
               </dd>
             </div>
+            <div className="flex items-center justify-between gap-4 px-5 py-3">
+              <dt className="text-gray-500 dark:text-gray-400">
+                Preferência de transição
+              </dt>
+              <dd className="text-right font-medium text-gray-900 dark:text-gray-100">
+                {transitionMode === 'automatic' ? 'Automático' : 'Manual'}
+              </dd>
+            </div>
           </dl>
           <p className="border-t border-gray-200 px-5 py-4 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
             {frozen
               ? 'Retome o timer para continuar do mesmo ponto. Você também pode encerrar a sessão enquanto ela estiver congelada.'
               : pending
                 ? `A contagem do próximo bloco só começa depois que você tocar em "${startNextLabel}". Você também pode encerrar a sessão enquanto aguarda.`
-                : 'Se a aba ficar em segundo plano, o tempo é recalculado automaticamente ao retornar.'}
+                : transitionMode === 'automatic'
+                  ? 'No modo Automático, o próximo bloco começa sozinho ao término do bloco atual; o alarme toca em cada transição.'
+                  : 'Se a aba ficar em segundo plano, o tempo é recalculado automaticamente ao retornar.'}
           </p>
         </Card>
       </div>

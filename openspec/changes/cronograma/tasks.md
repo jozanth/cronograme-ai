@@ -127,9 +127,15 @@
 
 ## 14. Revisão: preferência global de transição Manual/Automático
 
-- [ ] 14.1 Adicionar `blockTransitionMode` (`manual` padrão | `automatic`) ao estado global persistido, com ação no store, normalização de estados sem o campo para `manual` e carregamento preservando a preferência
-- [ ] 14.2 Adaptar o motor de timer para alternar entre espera manual (`pendingPhase`) e transição automática conforme a preferência, incluindo troca para Manual durante bloco em contagem e troca para Automático durante a espera sem iniciar o bloco pendente até o clique
-- [ ] 14.3 Exibir na tela Estudar o controle global "Transição entre blocos" (Manual/Automático) antes e durante a sessão, mantendo "Aguardando", botões "Iniciar intervalo"/"Iniciar foco" e bloqueio da pausa de emergência apenas enquanto houver espera pendente
-- [ ] 14.4 Manter o alarme `alarm_sound.mp3` ao final de todos os blocos e a conclusão automática do último foco nos dois modos de transição
-- [ ] 14.5 Atualizar testes de domínio, store, persistência, UI e integração cobrindo padrão Manual, transição automática, preferência compartilhada entre cronogramas, trocas durante bloco/espera, recarga e fallback de áudio
-- [ ] 14.6 Rodar `npm test`, `npm run build` e `openspec validate --all --strict --no-interactive` e adicionar o registro de verificação
+- [x] 14.1 Adicionar `blockTransitionMode` (`manual` padrão | `automatic`) ao estado global persistido, com ação no store, normalização de estados sem o campo para `manual` e carregamento preservando a preferência
+- [x] 14.2 Adaptar o motor de timer para alternar entre espera manual (`pendingPhase`) e transição automática conforme a preferência, incluindo troca para Manual durante bloco em contagem e troca para Automático durante a espera sem iniciar o bloco pendente até o clique
+- [x] 14.3 Exibir na tela Estudar o controle global "Transição entre blocos" (Manual/Automático) antes e durante a sessão, mantendo "Aguardando", botões "Iniciar intervalo"/"Iniciar foco" e bloqueio da pausa de emergência apenas enquanto houver espera pendente
+- [x] 14.4 Manter o alarme `alarm_sound.mp3` ao final de todos os blocos e a conclusão automática do último foco nos dois modos de transição
+- [x] 14.5 Atualizar testes de domínio, store, persistência, UI e integração cobrindo padrão Manual, transição automática, preferência compartilhada entre cronogramas, trocas durante bloco/espera, recarga e fallback de áudio
+- [x] 14.6 Rodar `npm test`, `npm run build` e `openspec validate --all --strict --no-interactive` e adicionar o registro de verificação
+
+## Registro de verificação (revisão: preferência global de transição Manual/Automático)
+
+- `npm test`: 18 arquivos de teste, 235 testes passando (inclui domínio com avanço automático por múltiplas fases, durações variáveis, trocas entre modos durante bloco e espera, congelamento/encerramento/recuperação no modo Automático; store com ação de preferência global, normalização de valor inválido, compartilhamento entre cronogramas, persistência, recuperação, `session/start-next` preservando espera após troca para Automático e flush em `pagehide`; alarme com parada imediata ao iniciar o próximo bloco manualmente e no encerramento manual da sessão; storage com round-trip do modo, banco v2 legado sem `block_transition_mode` ou com valor inválido normalizando para `manual`; UI Estudar com controle visível antes e durante a sessão, padrão Manual, transição automática sem espera e alarme em todos os blocos incl. Dia da grade, troca Automático→Manual em bloco e Manual→Automático em espera mantendo botão e pausa indisponível, parada do alarme ao acionar “Iniciar intervalo/foco” inclusive após troca para Automático, contador da sessão em `HH:MM:SS` (horas:minutos:segundos) validado em `time.test.ts` e nas telas, recarga em espera, fallback visual de áudio; integração com preferência compartilhada entre cronogramas e persistência após recarregar).
+- `npm run build`: TypeScript + Vite concluídos sem erros.
+- `openspec validate --all --strict --no-interactive`: changes `cronograma` e `multiplos-cronogramas` aprovados (2 passed, 0 failed; 4 INFO esperados sobre specs principais ausentes até o arquivamento).

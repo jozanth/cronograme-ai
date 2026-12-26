@@ -167,11 +167,11 @@ Ao finalizar um bloco que não seja o último bloco de foco, o próximo bloco MU
 - **THEN** o intervalo inicia automaticamente ao final do primeiro foco, o segundo foco inicia automaticamente ao final do intervalo e o segundo foco encerra a sessão ao final
 
 ### Requirement: Exibição da fase e do tempo restante
-Durante a sessão ativa, o sistema SHALL exibir a disciplina e o subtópico do bloco atual ou do próximo bloco, a fase atual (foco, intervalo ou aguardando início enquanto houver espera pendente), a contagem regressiva em minutos e segundos do bloco em andamento e o progresso de blocos de foco no formato "Bloco X de Y".
+Durante a sessão ativa, o sistema SHALL exibir a disciplina e o subtópico do bloco atual ou do próximo bloco, a fase atual (foco, intervalo ou aguardando início enquanto houver espera pendente), a contagem regressiva no formato `HH:MM:SS` (horas:minutos:segundos) do bloco em andamento e o progresso de blocos de foco no formato "Bloco X de Y".
 
 #### Scenario: Contagem regressiva do bloco em andamento
 - **WHEN** um bloco de foco ou intervalo está em andamento
-- **THEN** a contagem regressiva exibida diminui a cada segundo até zerar
+- **THEN** a contagem regressiva exibida no formato `HH:MM:SS` diminui a cada segundo até zerar
 
 #### Scenario: Aguardar início do próximo bloco no modo Manual
 - **WHEN** um bloco de foco ou intervalo termina com preferência de transição Manual, ainda há próximo bloco na sessão e não existe espera pendente
@@ -227,6 +227,10 @@ No modo de transição Manual, após o término de qualquer bloco que não seja 
 - **WHEN** um intervalo termina com preferência Manual e existe próximo bloco de foco
 - **THEN** o sistema exibe ação para iniciar o foco e só inicia a contagem do foco quando o usuário a aciona
 
+#### Scenario: Parar o alarme ao iniciar o próximo bloco manualmente
+- **WHEN** o alarme está tocando após o término de um bloco e o usuário aciona o botão para iniciar o próximo bloco
+- **THEN** o alarme para imediatamente e a contagem do próximo bloco começa do zero
+
 #### Scenario: Não contar tempo enquanto aguarda início
 - **WHEN** a sessão está aguardando o usuário iniciar o próximo bloco
 - **THEN** nenhum segundo do intervalo ou do próximo foco é contabilizado até o início confirmado
@@ -269,11 +273,19 @@ Enquanto a sessão estiver no estado de espera para iniciar o próximo bloco, in
 - **THEN** o botão de pausa de emergência não pode mais ser acionado
 
 ### Requirement: Encerramento da sessão
-O sistema SHALL permitir ao usuário encerrar manualmente uma sessão ativa. Ao concluir o último bloco de foco, a sessão MUST ser encerrada automaticamente como concluída; ao encerramento manual, MUST ser marcada como interrompida. Em ambos os casos o timer para imediatamente. A geração dos registros por bloco segue a capacidade de registro de horas.
+O sistema SHALL permitir ao usuário encerrar manualmente uma sessão ativa. Ao concluir o último bloco de foco, a sessão MUST ser encerrada automaticamente como concluída; ao encerramento manual, MUST ser marcada como interrompida. Em ambos os casos o timer para imediatamente. O alarme em reprodução MUST parar no encerramento manual e continuar na conclusão automática. A geração dos registros por bloco segue a capacidade de registro de horas.
 
 #### Scenario: Conclusão automática
 - **WHEN** o último bloco de foco do plano chega a zero sem encerramento manual
 - **THEN** o timer para e a sessão é finalizada com status concluída
+
+#### Scenario: Alarme mantido na conclusão automática
+- **WHEN** o último bloco de foco termina e a sessão é concluída automaticamente
+- **THEN** o alarme de término continua tocando
+
+#### Scenario: Alarme parado no encerramento manual
+- **WHEN** o usuário encerra manualmente a sessão enquanto o alarme de término de bloco está tocando
+- **THEN** o alarme para imediatamente e a sessão é finalizada como interrompida
 
 #### Scenario: Encerramento manual durante bloco de foco
 - **WHEN** o usuário aciona o encerramento durante um bloco de foco ativo

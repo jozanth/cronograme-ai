@@ -36,6 +36,7 @@ import { createId } from '../domain/time';
 import {
   SCHEMA_VERSION,
   type AppState,
+  type BlockTransitionMode,
   type Cronograma,
   type SessionRecord,
   type SessionSnapshot,
@@ -60,6 +61,7 @@ export type AppAction =
   | { type: 'cronograma/favorite'; cronogramaId: string; favorite: boolean }
   | { type: 'cronograma/remove'; cronogramaId: string }
   | { type: 'records/remove'; cronogramaId: string; recordIds: string[] }
+  | { type: 'preferences/block-transition-mode'; mode: BlockTransitionMode }
   | {
       type: 'discipline/add';
       cronogramaId: string;
@@ -227,6 +229,11 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         state,
         removeSessionRecords(cronograma, action.recordIds),
       );
+    }
+    case 'preferences/block-transition-mode': {
+      if (action.mode !== 'manual' && action.mode !== 'automatic') return state;
+      if (state.blockTransitionMode === action.mode) return state;
+      return { ...state, blockTransitionMode: action.mode };
     }
     case 'discipline/add': {
       const cronograma = findCronograma(state, action.cronogramaId);
@@ -479,7 +486,10 @@ function createInitialContainer(): StoreContainer {
       app = { ...app, activeSession: null };
       warning = warning ?? ORPHAN_ACTIVE_SESSION_WARNING;
     } else {
-      const recovered = recoverInterruptedSession(active);
+      const recovered = recoverInterruptedSession(
+        active,
+        app.blockTransitionMode,
+      );
       app = { ...app, activeSession: null };
       app = addRecords(app, active.cronogramaId, recovered.records);
     }
@@ -602,7 +612,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       const active = current.activeSession;
       if (!active) return;
       const now = Date.now();
-      const advanced = advanceSession(active, now);
+      const advanced = advanceSession(
+        active,
+        now,
+        current.blockTransitionMode,
+      );
       const action: AppAction = advanced.completed
         ? {
             type: 'session/finish',

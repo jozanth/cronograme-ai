@@ -50,11 +50,13 @@ describe('utilitários de data e hora locais', () => {
     expect(formatDuration(-10)).toBe('0h 00min');
   });
 
-  it('formata contagem regressiva MM:SS', () => {
-    expect(formatCountdown(0)).toBe('00:00');
-    expect(formatCountdown(65)).toBe('01:05');
-    expect(formatCountdown(1500)).toBe('25:00');
-    expect(formatCountdown(3600)).toBe('60:00');
+  it('formata contagem regressiva HH:MM:SS', () => {
+    expect(formatCountdown(0)).toBe('00:00:00');
+    expect(formatCountdown(65)).toBe('00:01:05');
+    expect(formatCountdown(1500)).toBe('00:25:00');
+    expect(formatCountdown(3600)).toBe('01:00:00');
+    expect(formatCountdown(3661)).toBe('01:01:01');
+    expect(formatCountdown(-10)).toBe('00:00:00');
   });
 
   it('gera IDs únicos com prefixo', () => {

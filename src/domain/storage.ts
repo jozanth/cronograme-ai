@@ -3,8 +3,10 @@ import type { Database } from '@sqlite.org/sqlite-wasm';
 import { isPlainRecord, migrateV1State } from './migration';
 import {
   createInitialState,
+  DEFAULT_BLOCK_TRANSITION_MODE,
   SCHEMA_VERSION,
   type AppState,
+  type BlockTransitionMode,
   type Cronograma,
   type Discipline,
   type Goal,
@@ -240,6 +242,10 @@ function parseJsonColumn<T>(value: unknown, fallback: T): T {
   return JSON.parse(value) as T;
 }
 
+function normalizeBlockTransitionMode(value: unknown): BlockTransitionMode {
+  return value === 'automatic' ? 'automatic' : DEFAULT_BLOCK_TRANSITION_MODE;
+}
+
 function readStateFromDb(db: Database): AppState {
   const cronogramaRows = db.selectObjects(
     'SELECT id, name, favorite, created_at, updated_at FROM cronogramas ORDER BY position ASC',
@@ -411,10 +417,15 @@ function readStateFromDb(db: Database): AppState {
     activeSession = parsed;
   }
 
+  const storedTransitionMode = db.selectValue(
+    "SELECT value FROM meta WHERE key = 'block_transition_mode'",
+  );
+
   return {
     schemaVersion: SCHEMA_VERSION,
     cronogramas,
     activeSession,
+    blockTransitionMode: normalizeBlockTransitionMode(storedTransitionMode),
   };
 }
 
@@ -424,6 +435,10 @@ function writeStateToDb(db: Database, state: AppState): void {
     db.exec(
       'DELETE FROM active_session; DELETE FROM session_records; DELETE FROM goals; DELETE FROM schedule_entries; DELETE FROM disciplines; DELETE FROM cronogramas;',
     );
+    db.exec({
+      sql: 'INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)',
+      bind: ['block_transition_mode', normalizeBlockTransitionMode(state.blockTransitionMode)],
+    });
     state.cronogramas.forEach((cronograma, cronogramaIndex) => {
       db.exec({
         sql: 'INSERT INTO cronogramas (id, name, favorite, created_at, updated_at, position) VALUES (?, ?, ?, ?, ?, ?)',
@@ -588,6 +603,9 @@ function isValidV2Shape(value: unknown): value is AppState {
     }
   }
   if (value.activeSession !== null && !isPlainRecord(value.activeSession)) return false;
+  if (value.blockTransitionMode !== 'manual' && value.blockTransitionMode !== 'automatic') {
+    return false;
+  }
   return true;
 }
 

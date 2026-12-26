@@ -1,12 +1,14 @@
 import { createId, localDate } from './time';
-import type {
-  Cronograma,
-  SessionBlockPlan,
-  SessionPhaseKind,
-  SessionRecord,
-  SessionSnapshot,
-  SessionStatus,
-  TimerPreset,
+import {
+  DEFAULT_BLOCK_TRANSITION_MODE,
+  type BlockTransitionMode,
+  type Cronograma,
+  type SessionBlockPlan,
+  type SessionPhaseKind,
+  type SessionRecord,
+  type SessionSnapshot,
+  type SessionStatus,
+  type TimerPreset,
 } from './types';
 
 /** Gera a sequência de fases: N pausas produzem N intervalos e N + 1 focos. */
@@ -148,11 +150,17 @@ interface CoreAdvanceResult {
 }
 
 /**
- * Motor baseado em timestamps, sem gerar registros (núcleo puro). Avança no
- * máximo até o próximo término de bloco: o último foco conclui a sessão; os
- * demais blocos entram em espera (`pendingPhase`) e param a contagem.
+ * Motor baseado em timestamps, sem gerar registros (núcleo puro). No modo
+ * Manual avança no máximo até o próximo término de bloco e entra em espera
+ * (`pendingPhase`); no modo Automático percorre todas as fases já vencidas até
+ * encontrar uma em andamento ou concluir o último foco.
  */
-function advanceCore(snapshot: SessionSnapshot, now: number): CoreAdvanceResult {
+function advanceCore(
+  snapshot: SessionSnapshot,
+  now: number,
+  transitionMode: BlockTransitionMode = DEFAULT_BLOCK_TRANSITION_MODE,
+): CoreAdvanceResult {
+  const automatic = transitionMode === 'automatic';
   const next: SessionSnapshot = {
     ...snapshot,
     preset: { ...snapshot.preset },
@@ -186,43 +194,48 @@ function advanceCore(snapshot: SessionSnapshot, now: number): CoreAdvanceResult 
   let completedAt: number | null = null;
   const completedBlocks: CoreAdvanceResult['completedBlocks'] = [];
 
-  const block = next.blocks[next.blockIndex];
-  if (block) {
+  while (true) {
+    const block = next.blocks[next.blockIndex];
+    if (next.phase === 'foco' && !block) break;
     const durationSeconds =
-      next.phase === 'foco' ? block.focusSeconds : next.breakSeconds;
+      next.phase === 'foco' ? (block as SessionBlockPlan).focusSeconds : next.breakSeconds;
     const durationMs = durationSeconds * 1000;
     const elapsedMs = now - next.phaseStartedAt;
-    if (elapsedMs >= durationMs) {
-      const phaseEnd = next.phaseStartedAt + durationMs;
-      transitions = 1;
+    if (elapsedMs < durationMs) break;
 
-      if (next.phase === 'foco') {
-        completedBlocks.push({
-          blockIndex: next.blockIndex,
-          startedAt: next.phaseStartedAt,
-          endedAt: phaseEnd,
-          focusSeconds: block.focusSeconds,
-        });
-        next.focusSeconds += block.focusSeconds;
+    const phaseEnd = next.phaseStartedAt + durationMs;
+    transitions += 1;
 
-        if (next.blockIndex >= next.blocks.length - 1) {
-          next.finished = true;
-          next.phase = 'foco';
-          next.pendingPhase = null;
-          next.phaseStartedAt = phaseEnd;
-          completed = true;
-          completedAt = phaseEnd;
-        } else {
-          next.phase = 'intervalo';
-          next.pendingPhase = 'intervalo';
-          next.phaseStartedAt = phaseEnd;
-        }
-      } else {
+    if (next.phase === 'foco') {
+      const focusBlock = block as SessionBlockPlan;
+      completedBlocks.push({
+        blockIndex: next.blockIndex,
+        startedAt: next.phaseStartedAt,
+        endedAt: phaseEnd,
+        focusSeconds: focusBlock.focusSeconds,
+      });
+      next.focusSeconds += focusBlock.focusSeconds;
+
+      if (next.blockIndex >= next.blocks.length - 1) {
+        next.finished = true;
         next.phase = 'foco';
-        next.pendingPhase = 'foco';
-        next.blockIndex += 1;
+        next.pendingPhase = null;
         next.phaseStartedAt = phaseEnd;
+        completed = true;
+        completedAt = phaseEnd;
+        break;
       }
+
+      next.phase = 'intervalo';
+      next.pendingPhase = automatic ? null : 'intervalo';
+      next.phaseStartedAt = phaseEnd;
+      if (!automatic) break;
+    } else {
+      next.phase = 'foco';
+      next.blockIndex += 1;
+      next.pendingPhase = automatic ? null : 'foco';
+      next.phaseStartedAt = phaseEnd;
+      if (!automatic) break;
     }
   }
 
@@ -263,7 +276,7 @@ export function createBlockRecord(
 
 export interface TimerAdvanceResult {
   snapshot: SessionSnapshot;
-  /** Quantidade de fases concluídas neste avanço (no máximo 1 bloco). */
+  /** Quantidade de fases concluídas neste avanço (pode ser > 1 no modo Automático). */
   transitions: number;
   /** Verdadeiro quando o último bloco de foco terminou. */
   completed: boolean;
@@ -274,14 +287,18 @@ export interface TimerAdvanceResult {
 }
 
 /**
- * Motor baseado em timestamps: avança até `now` no máximo até o próximo bloco
- * terminar. O último foco conclui automaticamente; após os demais blocos o
- * snapshot fica aguardando início manual (`pendingPhase`) e não conta tempo.
- * Produz um registro `concluida` por bloco de foco concluído. Se congelado ou
- * aguardando início, não avança.
+ * Motor baseado em timestamps. No modo Manual avança até o próximo término de
+ * bloco e entra em espera (`pendingPhase`); no modo Automático percorre as
+ * fases vencidas até uma em andamento ou a conclusão. O último foco conclui
+ * automaticamente em ambos os modos. Produz um registro `concluida` por bloco
+ * de foco concluído. Se congelado ou aguardando início, não avança.
  */
-export function advanceSession(snapshot: SessionSnapshot, now: number): TimerAdvanceResult {
-  const advanced = advanceCore(snapshot, now);
+export function advanceSession(
+  snapshot: SessionSnapshot,
+  now: number,
+  transitionMode: BlockTransitionMode = DEFAULT_BLOCK_TRANSITION_MODE,
+): TimerAdvanceResult {
+  const advanced = advanceCore(snapshot, now, transitionMode);
   const completedRecords = advanced.completedBlocks.map((block) =>
     createBlockRecord(
       advanced.snapshot,
@@ -344,10 +361,14 @@ export function getPhaseProgress(snapshot: SessionSnapshot, now: number): PhaseP
  * trecho já decorrido do foco atual; intervalos, espera e tempo congelado não
  * contam.
  */
-export function calculateFocusSeconds(snapshot: SessionSnapshot, at: number): number {
+export function calculateFocusSeconds(
+  snapshot: SessionSnapshot,
+  at: number,
+  transitionMode: BlockTransitionMode = DEFAULT_BLOCK_TRANSITION_MODE,
+): number {
   const effectiveAt =
     snapshot.frozenAt !== null ? Math.min(at, snapshot.frozenAt) : at;
-  const advanced = advanceCore(snapshot, effectiveAt);
+  const advanced = advanceCore(snapshot, effectiveAt, transitionMode);
   if (advanced.snapshot.finished) {
     return advanced.snapshot.focusSeconds;
   }
@@ -374,9 +395,14 @@ export interface FreezeResult {
 /**
  * Congela o timer no instante atual (pausa de emergência). Indisponível
  * enquanto a sessão aguarda o início do próximo bloco; se o bloco terminar ao
- * acionar, apenas registra a transição para espera sem congelar.
+ * acionar, registra a transição (espera no Manual ou avanço automático) sem
+ * congelar.
  */
-export function freezeSession(snapshot: SessionSnapshot, now: number): FreezeResult {
+export function freezeSession(
+  snapshot: SessionSnapshot,
+  now: number,
+  transitionMode: BlockTransitionMode = DEFAULT_BLOCK_TRANSITION_MODE,
+): FreezeResult {
   if (snapshot.frozenAt !== null || getPendingPhase(snapshot) !== null) {
     return {
       snapshot,
@@ -386,7 +412,7 @@ export function freezeSession(snapshot: SessionSnapshot, now: number): FreezeRes
       completedRecords: [],
     };
   }
-  const advanced = advanceSession(snapshot, now);
+  const advanced = advanceSession(snapshot, now, transitionMode);
   if (advanced.completed || isWaitingForNextBlock(advanced.snapshot)) return advanced;
   return {
     ...advanced,
@@ -462,10 +488,11 @@ export interface FinishSessionResult {
 export function finishSessionManually(
   snapshot: SessionSnapshot,
   now: number,
+  transitionMode: BlockTransitionMode = DEFAULT_BLOCK_TRANSITION_MODE,
 ): FinishSessionResult {
   const isFrozen = snapshot.frozenAt !== null;
   const effectiveNow = isFrozen ? (snapshot.frozenAt as number) : now;
-  const advanced = advanceSession(snapshot, effectiveNow);
+  const advanced = advanceSession(snapshot, effectiveNow, transitionMode);
   if (advanced.completed) {
     return {
       snapshot: advanced.snapshot,
@@ -501,12 +528,15 @@ export interface RecoverSessionResult {
  * Em espera (`pendingPhase`) ou em intervalo não há registro adicional nem
  * contagem do bloco não iniciado.
  */
-export function recoverInterruptedSession(snapshot: SessionSnapshot): RecoverSessionResult {
+export function recoverInterruptedSession(
+  snapshot: SessionSnapshot,
+  transitionMode: BlockTransitionMode = DEFAULT_BLOCK_TRANSITION_MODE,
+): RecoverSessionResult {
   const effectiveNow =
     snapshot.frozenAt !== null
       ? snapshot.frozenAt
       : Math.max(snapshot.startedAt, snapshot.heartbeatAt);
-  const advanced = advanceSession(snapshot, effectiveNow);
+  const advanced = advanceSession(snapshot, effectiveNow, transitionMode);
   if (advanced.completed) {
     return {
       snapshot: advanced.snapshot,

@@ -14,6 +14,9 @@ export type SessionStatus = 'concluida' | 'interrompida';
 /** Fase em curso durante uma sessão ativa. */
 export type SessionPhaseKind = 'foco' | 'intervalo';
 
+/** Preferência global de transição ao final de cada bloco. */
+export type BlockTransitionMode = 'manual' | 'automatic';
+
 /** Subtópico opcional de uma disciplina. */
 export interface Subtopic {
   id: string;
@@ -153,10 +156,15 @@ export interface AppState {
   schemaVersion: number;
   cronogramas: Cronograma[];
   activeSession: SessionSnapshot | null;
+  /** Preferência global aplicada a todos os cronogramas; padrão `manual`. */
+  blockTransitionMode: BlockTransitionMode;
 }
 
 /** Versão atual do esquema de persistência local. */
 export const SCHEMA_VERSION = 2;
+
+/** Preferência inicial e padrão para estados sem o campo. */
+export const DEFAULT_BLOCK_TRANSITION_MODE: BlockTransitionMode = 'manual';
 
 /** Preset exibido para disciplinas que nunca tiveram timer configurado. */
 export const DEFAULT_TIMER_PRESET: TimerPreset = {
@@ -171,5 +179,6 @@ export function createInitialState(): AppState {
     schemaVersion: SCHEMA_VERSION,
     cronogramas: [],
     activeSession: null,
+    blockTransitionMode: DEFAULT_BLOCK_TRANSITION_MODE,
   };
 }

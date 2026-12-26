@@ -746,6 +746,293 @@ describe('recuperação de sessão ativa', () => {
   });
 });
 
+describe('preferência global de transição Manual/Automático', () => {
+  it('no modo Automático percorre foco, intervalo e próximo foco sem espera', () => {
+    const blocks = twoBlocks();
+    const snapshot = snapshotWith(blocks);
+
+    const atFocusEnd = advanceSession(snapshot, NOW + 120_000, 'automatic');
+    expect(atFocusEnd.transitions).toBe(1);
+    expect(atFocusEnd.completed).toBe(false);
+    expect(atFocusEnd.snapshot).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: null,
+      blockIndex: 0,
+      phaseStartedAt: NOW + 120_000,
+      focusSeconds: 120,
+    });
+    expect(getPendingPhase(atFocusEnd.snapshot)).toBeNull();
+    expect(isWaitingForNextBlock(atFocusEnd.snapshot)).toBe(false);
+    expect(currentPhase(atFocusEnd.snapshot)).toBe('intervalo');
+    expect(getRemainingSeconds(atFocusEnd.snapshot, NOW + 150_000)).toBe(30);
+    expect(atFocusEnd.completedRecords).toHaveLength(1);
+    expect(atFocusEnd.completedRecords[0]).toMatchObject({
+      blockIndex: 0,
+      focusSeconds: 120,
+      status: 'concluida',
+      endedAt: NOW + 120_000,
+    });
+
+    const atBreakEnd = advanceSession(snapshot, NOW + 180_000, 'automatic');
+    expect(atBreakEnd.transitions).toBe(2);
+    expect(atBreakEnd.completed).toBe(false);
+    expect(atBreakEnd.snapshot).toMatchObject({
+      phase: 'foco',
+      pendingPhase: null,
+      blockIndex: 1,
+      phaseStartedAt: NOW + 180_000,
+      focusSeconds: 120,
+    });
+    expect(isWaitingForNextBlock(atBreakEnd.snapshot)).toBe(false);
+    expect(currentPhase(atBreakEnd.snapshot)).toBe('foco');
+    expect(currentDisplayBlock(atBreakEnd.snapshot)).toEqual(blocks[1]);
+    expect(focusBlockProgress(atBreakEnd.snapshot)).toEqual({ current: 2, total: 2 });
+    expect(getRemainingSeconds(atBreakEnd.snapshot, NOW + 180_000)).toBe(120);
+    expect(atBreakEnd.completedRecords).toHaveLength(1);
+    expect(atBreakEnd.completedRecords[0].blockIndex).toBe(0);
+
+    const finished = advanceSession(atBreakEnd.snapshot, NOW + 300_000, 'automatic');
+    expect(finished.transitions).toBe(1);
+    expect(finished.completed).toBe(true);
+    expect(finished.completedAt).toBe(NOW + 300_000);
+    expect(finished.snapshot.finished).toBe(true);
+    expect(finished.snapshot.focusSeconds).toBe(240);
+    expect(finished.completedRecords).toEqual([
+      expect.objectContaining({
+        blockIndex: 1,
+        disciplineId: 'd2',
+        startedAt: NOW + 180_000,
+        endedAt: NOW + 300_000,
+        focusSeconds: 120,
+        status: 'concluida',
+      }),
+    ]);
+  });
+
+  it('percorre vários blocos vencidos em uma suspensão longa e gera um registro por bloco', () => {
+    const snapshot = snapshotWith(twoBlocks());
+    const result = advanceSession(snapshot, NOW + 10_000_000, 'automatic');
+    expect(result.transitions).toBe(3);
+    expect(result.completed).toBe(true);
+    expect(result.completedAt).toBe(NOW + 300_000);
+    expect(result.snapshot.finished).toBe(true);
+    expect(result.snapshot.focusSeconds).toBe(240);
+    expect(result.completedRecords.map((record) => record.blockIndex)).toEqual([0, 1]);
+    expect(result.completedRecords.map((record) => record.startedAt)).toEqual([
+      NOW,
+      NOW + 180_000,
+    ]);
+    expect(result.completedRecords.map((record) => record.endedAt)).toEqual([
+      NOW + 120_000,
+      NOW + 300_000,
+    ]);
+    expect(result.completedRecords.every((record) => record.status === 'concluida')).toBe(true);
+  });
+
+  it('respeita durações variáveis e intervalo próprio no modo Automático', () => {
+    const snapshot = snapshotWith(
+      [plan('d1', 'Matemática', 3600), plan('d2', 'Física', 1800)],
+      { breakSeconds: 300 },
+    );
+    const result = advanceSession(snapshot, NOW + 5_700_000 + 10_000, 'automatic');
+    expect(result.completed).toBe(true);
+    expect(result.completedAt).toBe(NOW + 5_700_000);
+    expect(result.transitions).toBe(3);
+    expect(result.snapshot.focusSeconds).toBe(5400);
+    expect(
+      result.completedRecords.map((record) => ({
+        blockIndex: record.blockIndex,
+        focusSeconds: record.focusSeconds,
+        disciplineId: record.disciplineId,
+        startedAt: record.startedAt,
+        endedAt: record.endedAt,
+      })),
+    ).toEqual([
+      {
+        blockIndex: 0,
+        focusSeconds: 3600,
+        disciplineId: 'd1',
+        startedAt: NOW,
+        endedAt: NOW + 3_600_000,
+      },
+      {
+        blockIndex: 1,
+        focusSeconds: 1800,
+        disciplineId: 'd2',
+        startedAt: NOW + 3_900_000,
+        endedAt: NOW + 5_700_000,
+      },
+    ]);
+  });
+
+  it('mantém a espera já aberta ao receber a preferência Automático e só avança após o início manual', () => {
+    const snapshot = snapshotWith(twoBlocks());
+    const waiting = advanceSession(snapshot, NOW + 120_000).snapshot;
+    expect(waiting.pendingPhase).toBe('intervalo');
+
+    const kept = advanceSession(waiting, NOW + 10_000_000, 'automatic');
+    expect(kept.transitions).toBe(0);
+    expect(kept.completed).toBe(false);
+    expect(kept.completedRecords).toEqual([]);
+    expect(kept.snapshot.pendingPhase).toBe('intervalo');
+    expect(kept.snapshot.phase).toBe('intervalo');
+    expect(kept.snapshot.focusSeconds).toBe(120);
+    expect(getPendingPhase(kept.snapshot)).toBe('intervalo');
+    expect(isWaitingForNextBlock(kept.snapshot)).toBe(true);
+    expect(getRemainingSeconds(kept.snapshot, NOW + 10_000_000)).toBe(60);
+
+    const started = startPendingPhase(kept.snapshot, NOW + 10_000_000);
+    expect(started).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: null,
+      phaseStartedAt: NOW + 10_000_000,
+    });
+
+    const breakEnd = advanceSession(started, NOW + 10_000_000 + 60_000, 'automatic');
+    expect(breakEnd.transitions).toBe(1);
+    expect(breakEnd.completed).toBe(false);
+    expect(breakEnd.snapshot).toMatchObject({
+      phase: 'foco',
+      pendingPhase: null,
+      blockIndex: 1,
+      phaseStartedAt: NOW + 10_000_000 + 60_000,
+    });
+    expect(breakEnd.completedRecords).toEqual([]);
+
+    const finished = advanceSession(
+      breakEnd.snapshot,
+      NOW + 10_000_000 + 60_000 + 120_000,
+      'automatic',
+    );
+    expect(finished.completed).toBe(true);
+    expect(finished.completedAt).toBe(NOW + 10_000_000 + 180_000);
+    expect(finished.completedRecords).toHaveLength(1);
+    expect(finished.completedRecords[0]).toMatchObject({
+      blockIndex: 1,
+      startedAt: NOW + 10_000_000 + 60_000,
+      endedAt: NOW + 10_000_000 + 180_000,
+      focusSeconds: 120,
+    });
+  });
+
+  it('troca de Automático para Manual durante um bloco em contagem só entra em espera no término', () => {
+    const snapshot = snapshotWith(twoBlocks());
+    const duringFocus = advanceSession(snapshot, NOW + 30_000, 'automatic');
+    expect(duringFocus.transitions).toBe(0);
+    expect(duringFocus.snapshot.pendingPhase).toBeNull();
+    expect(duringFocus.snapshot.phase).toBe('foco');
+
+    const atFocusEnd = advanceSession(duringFocus.snapshot, NOW + 120_000, 'manual');
+    expect(atFocusEnd.transitions).toBe(1);
+    expect(atFocusEnd.completed).toBe(false);
+    expect(atFocusEnd.snapshot).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: 'intervalo',
+      blockIndex: 0,
+      phaseStartedAt: NOW + 120_000,
+      focusSeconds: 120,
+    });
+    expect(isWaitingForNextBlock(atFocusEnd.snapshot)).toBe(true);
+    expect(atFocusEnd.completedRecords).toHaveLength(1);
+
+    const whileWaiting = advanceSession(atFocusEnd.snapshot, NOW + 180_000, 'manual');
+    expect(whileWaiting.transitions).toBe(0);
+    expect(whileWaiting.snapshot.pendingPhase).toBe('intervalo');
+  });
+
+  it('troca de Manual para Automático durante um bloco em contagem inicia o próximo bloco no término', () => {
+    const snapshot = snapshotWith(twoBlocks());
+    const duringFocus = advanceSession(snapshot, NOW + 30_000, 'manual');
+    expect(duringFocus.transitions).toBe(0);
+    expect(duringFocus.snapshot.pendingPhase).toBeNull();
+
+    const atFocusEnd = advanceSession(duringFocus.snapshot, NOW + 120_000, 'automatic');
+    expect(atFocusEnd.transitions).toBe(1);
+    expect(atFocusEnd.snapshot).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: null,
+      phaseStartedAt: NOW + 120_000,
+    });
+    expect(isWaitingForNextBlock(atFocusEnd.snapshot)).toBe(false);
+  });
+
+  it('calcula foco líquido, congela e encerra considerando o avanço automático', () => {
+    const snapshot = snapshotWith(twoBlocks());
+    expect(calculateFocusSeconds(snapshot, NOW + 150_000, 'automatic')).toBe(120);
+    expect(calculateFocusSeconds(snapshot, NOW + 200_000, 'automatic')).toBe(140);
+    expect(calculateFocusSeconds(snapshot, NOW + 200_000, 'manual')).toBe(120);
+
+    const frozen = freezeSession(snapshot, NOW + 200_000, 'automatic');
+    expect(frozen.completed).toBe(false);
+    expect(frozen.snapshot).toMatchObject({
+      phase: 'foco',
+      pendingPhase: null,
+      blockIndex: 1,
+      focusSeconds: 120,
+      frozenAt: NOW + 200_000,
+      phaseStartedAt: NOW + 180_000,
+    });
+    expect(frozen.completedRecords).toHaveLength(1);
+    expect(frozen.completedRecords[0].blockIndex).toBe(0);
+    expect(getRemainingSeconds(frozen.snapshot, NOW + 500_000)).toBe(100);
+    expect(calculateFocusSeconds(frozen.snapshot, NOW + 500_000, 'automatic')).toBe(140);
+
+    const resumed = resumeSession(frozen.snapshot, NOW + 250_000);
+    expect(getRemainingSeconds(resumed, NOW + 250_000)).toBe(100);
+    expect(calculateFocusSeconds(resumed, NOW + 250_000, 'automatic')).toBe(140);
+
+    const finished = finishSessionManually(snapshot, NOW + 200_000, 'automatic');
+    expect(finished.completed).toBe(false);
+    expect(finished.transitions).toBe(2);
+    expect(finished.focusSeconds).toBe(140);
+    expect(finished.records.map((record) => record.status)).toEqual([
+      'concluida',
+      'interrompida',
+    ]);
+    expect(finished.records.map((record) => record.blockIndex)).toEqual([0, 1]);
+    expect(finished.records[1]).toMatchObject({
+      focusSeconds: 20,
+      startedAt: NOW + 180_000,
+      endedAt: NOW + 200_000,
+      status: 'interrompida',
+    });
+  });
+
+  it('recupera snapshot no modo Automático avançando blocos vencidos até o heartbeat', () => {
+    const snapshot = snapshotWith(twoBlocks());
+    const partial = recoverInterruptedSession(
+      { ...snapshot, heartbeatAt: NOW + 200_000 },
+      'automatic',
+    );
+    expect(partial.completed).toBe(false);
+    expect(partial.focusSeconds).toBe(140);
+    expect(partial.records.map((record) => record.status)).toEqual([
+      'concluida',
+      'interrompida',
+    ]);
+    expect(partial.records.map((record) => record.focusSeconds)).toEqual([120, 20]);
+
+    const completed = recoverInterruptedSession(
+      { ...snapshot, heartbeatAt: NOW + 300_000 },
+      'automatic',
+    );
+    expect(completed.completed).toBe(true);
+    expect(completed.focusSeconds).toBe(240);
+    expect(completed.records.map((record) => record.blockIndex)).toEqual([0, 1]);
+    expect(completed.records.every((record) => record.status === 'concluida')).toBe(true);
+
+    const waiting = advanceSession(snapshot, NOW + 120_000).snapshot;
+    const keptWaiting = recoverInterruptedSession(
+      { ...waiting, heartbeatAt: NOW + 500_000 },
+      'automatic',
+    );
+    expect(keptWaiting.completed).toBe(false);
+    expect(keptWaiting.focusSeconds).toBe(120);
+    expect(keptWaiting.records).toEqual([]);
+    expect(keptWaiting.snapshot.pendingPhase).toBe('intervalo');
+  });
+});
+
 describe('criação de registro de bloco', () => {
   it('inclui subtópico apenas quando presente e normaliza o foco', () => {
     const snapshot = snapshotWith([

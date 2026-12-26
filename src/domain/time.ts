@@ -83,12 +83,13 @@ export function formatDuration(seconds: number): string {
   return `${hours}h ${String(minutes).padStart(2, '0')}min`;
 }
 
-/** Formata uma contagem regressiva em segundos como `MM:SS` (minutos podem passar de 59). */
+/** Formata uma contagem regressiva em segundos como `HH:MM:SS` (horas:minutos:segundos). */
 export function formatCountdown(seconds: number): string {
-  const safeSeconds = Math.max(0, Math.ceil(seconds));
-  const minutes = Math.floor(safeSeconds / 60);
+  const safeSeconds = Number.isFinite(seconds) ? Math.max(0, Math.ceil(seconds)) : 0;
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
   const rest = safeSeconds % 60;
-  return `${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`;
 }
 
 /** Rótulos dos dias da semana (0 = domingo ... 6 = sábado). */

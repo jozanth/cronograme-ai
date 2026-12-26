@@ -13,6 +13,7 @@ describe('estado inicial do domínio', () => {
     expect(state.schemaVersion).toBe(SCHEMA_VERSION);
     expect(state.cronogramas).toEqual([]);
     expect(state.activeSession).toBeNull();
+    expect(state.blockTransitionMode).toBe('manual');
   });
 
   it('define valores padrão coerentes para o preset de timer', () => {

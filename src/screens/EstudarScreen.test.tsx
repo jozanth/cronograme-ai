@@ -322,7 +322,7 @@ describe('Tela Estudar', () => {
     expect(screen.getByText('Bloco 1 de 2')).toBeInTheDocument();
     expect(screen.getAllByText('Matemática').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Álgebra').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
 
     const stored = loadState().state;
     const active = stored.activeSession;
@@ -375,13 +375,13 @@ describe('Tela Estudar', () => {
     expect(
       screen.queryByRole('button', { name: 'Pausa de emergência' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('02:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:02:00');
     expect(loadState().state.cronogramas[0].sessions).toHaveLength(1);
     expect(loadState().state.activeSession?.pendingPhase).toBe('intervalo');
 
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar intervalo' }));
     expect(screen.getByRole('button', { name: 'Pausa de emergência' })).toBeInTheDocument();
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('02:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:02:00');
 
     act(() => {
       vi.advanceTimersByTime(120_000);
@@ -396,11 +396,11 @@ describe('Tela Estudar', () => {
     ).not.toBeInTheDocument();
     expect(screen.getByText('Bloco 2 de 2')).toBeInTheDocument();
     expect(screen.getAllByText('Física').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
 
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar foco' }));
     expect(screen.getByRole('button', { name: 'Pausa de emergência' })).toBeInTheDocument();
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
 
     act(() => {
       vi.advanceTimersByTime(60_000);
@@ -455,32 +455,32 @@ describe('Tela Estudar', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
 
     act(() => {
       vi.advanceTimersByTime(10_000);
     });
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:50');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:00:50');
 
     fireEvent.click(screen.getByRole('button', { name: 'Pausa de emergência' }));
     expect(screen.getByText('Timer congelado')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retomar' })).toBeInTheDocument();
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:50');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:00:50');
 
     act(() => {
       vi.advanceTimersByTime(30_000);
     });
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:50');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:00:50');
 
     fireEvent.click(screen.getByRole('button', { name: 'Retomar' }));
     expect(screen.queryByText('Timer congelado')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pausa de emergência' })).toBeInTheDocument();
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:50');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:00:50');
 
     act(() => {
       vi.advanceTimersByTime(5_000);
     });
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:45');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:00:45');
 
     fireEvent.click(screen.getByRole('button', { name: 'Encerrar sessão' }));
     expect(screen.getByText('Preparar sessão')).toBeInTheDocument();
@@ -530,7 +530,7 @@ describe('Tela Estudar', () => {
     act(() => {
       vi.advanceTimersByTime(10_000);
     });
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:50');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:00:50');
     fireEvent.click(screen.getByRole('button', { name: 'Encerrar sessão' }));
     const afterInterval = loadState().state.cronogramas[0].sessions;
     expect(afterInterval).toHaveLength(3);
@@ -580,7 +580,7 @@ describe('Tela Estudar', () => {
     expect(
       screen.queryByRole('button', { name: 'Pausa de emergência' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
     expect(calls).toHaveLength(2);
     expect(calls[1]).toMatchObject({
       src: '/alarm_sound.mp3',
@@ -592,11 +592,15 @@ describe('Tela Estudar', () => {
     act(() => {
       vi.advanceTimersByTime(30_000);
     });
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
     expect(calls).toHaveLength(2);
     expect(loadState().state.cronogramas[0].sessions).toHaveLength(1);
 
+    instances[0].pause.mockClear();
+    instances[0].currentTime = 7;
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar intervalo' }));
+    expect(instances[0].pause).toHaveBeenCalledTimes(1);
+    expect(instances[0].currentTime).toBe(0);
     expect(
       screen.queryByText('Foco concluído. Aguardando você iniciar o intervalo.'),
     ).not.toBeInTheDocument();
@@ -614,7 +618,7 @@ describe('Tela Estudar', () => {
     expect(
       screen.queryByRole('button', { name: 'Pausa de emergência' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
     expect(calls).toHaveLength(3);
     expect(calls[2]).toMatchObject({
       src: '/alarm_sound.mp3',
@@ -622,7 +626,11 @@ describe('Tela Estudar', () => {
       currentTime: 0,
     });
 
+    instances[0].pause.mockClear();
+    instances[0].currentTime = 4;
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar foco' }));
+    expect(instances[0].pause).toHaveBeenCalledTimes(1);
+    expect(instances[0].currentTime).toBe(0);
     expect(screen.getByRole('button', { name: 'Pausa de emergência' })).toBeInTheDocument();
     expect(calls).toHaveLength(3);
 
@@ -664,6 +672,48 @@ describe('Tela Estudar', () => {
     expect(records[0].sessionId).toBe(records[1].sessionId);
   });
 
+  it('para o alarme imediatamente ao encerrar manualmente a sessão durante a espera', () => {
+    const { calls, instances } = installAlarmAudioMock();
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 1 },
+            }),
+          ],
+        }),
+      ]),
+    );
+    renderScreen();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText('Aguardando')).toBeInTheDocument();
+    expect(calls).toHaveLength(2);
+
+    instances[0].pause.mockClear();
+    instances[0].currentTime = 8;
+    fireEvent.click(screen.getByRole('button', { name: 'Encerrar sessão' }));
+
+    expect(instances[0].pause).toHaveBeenCalledTimes(1);
+    expect(instances[0].currentTime).toBe(0);
+    expect(calls).toHaveLength(2);
+    expect(screen.getByText('Sessão encerrada como interrompida')).toBeInTheDocument();
+    expect(screen.queryByText('Sessão em andamento')).not.toBeInTheDocument();
+    const stored = loadState().state;
+    expect(stored.activeSession).toBeNull();
+    expect(stored.cronogramas[0].sessions).toHaveLength(1);
+    expect(stored.cronogramas[0].sessions[0]).toMatchObject({
+      blockIndex: 0,
+      status: 'concluida',
+      focusSeconds: 60,
+    });
+  });
+
   it('encerra durante a espera sem registrar o bloco ainda não iniciado', () => {
     seedState(
       makeState([
@@ -701,6 +751,362 @@ describe('Tela Estudar', () => {
     expect(
       stored.cronogramas[0].sessions.some((record) => record.blockIndex === 1),
     ).toBe(false);
+  });
+
+  it('exibe a preferência global de transição, inicia em Manual e permite alterar antes e durante a sessão', () => {
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 1 },
+            }),
+          ],
+        }),
+      ]),
+    );
+    renderScreen();
+
+    const group = screen.getByRole('group', { name: 'Transição entre blocos' });
+    const manual = within(group).getByRole('radio', { name: 'Manual' });
+    const automatic = within(group).getByRole('radio', { name: 'Automático' });
+    expect(manual).toBeChecked();
+    expect(automatic).not.toBeChecked();
+    expect(loadState().state.blockTransitionMode).toBe('manual');
+
+    fireEvent.click(automatic);
+    expect(automatic).toBeChecked();
+    expect(manual).not.toBeChecked();
+    expect(loadState().state.blockTransitionMode).toBe('automatic');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    expect(screen.getByText('Sessão em andamento')).toBeInTheDocument();
+
+    const sessionGroup = screen.getByRole('group', { name: 'Transição entre blocos' });
+    expect(within(sessionGroup).getByRole('radio', { name: 'Automático' })).toBeChecked();
+    expect(within(sessionGroup).getByText('Automático')).toBeInTheDocument();
+    expect(screen.getByText('Preferência de transição')).toBeInTheDocument();
+
+    fireEvent.click(within(sessionGroup).getByRole('radio', { name: 'Manual' }));
+    expect(within(sessionGroup).getByRole('radio', { name: 'Manual' })).toBeChecked();
+    expect(loadState().state.blockTransitionMode).toBe('manual');
+    expect(screen.getByText('Sessão em andamento')).toBeInTheDocument();
+  });
+
+  it('no modo Automático avança blocos sem espera, toca o alarme em cada término e conclui no último foco', () => {
+    const { calls } = installAlarmAudioMock();
+    seedState(
+      makeState(
+        [
+          makeCronogramaFaculdade({
+            disciplines: [
+              makeDiscipline('d1', 'Matemática', {
+                timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 1 },
+              }),
+            ],
+          }),
+        ],
+        null,
+        'automatic',
+      ),
+    );
+    renderScreen();
+    expect(screen.getByRole('radio', { name: 'Automático' })).toBeChecked();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
+    expect(calls).toHaveLength(1);
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.queryByText('Aguardando')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Iniciar intervalo' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Foco concluído. Aguardando você iniciar o intervalo.')).not.toBeInTheDocument();
+    expect(screen.getByText('Intervalo')).toBeInTheDocument();
+    expect(screen.getByText('Bloco 2 de 2')).toBeInTheDocument();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
+    expect(screen.getByRole('button', { name: 'Pausa de emergência' })).toBeInTheDocument();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ src: '/alarm_sound.mp3', muted: false, currentTime: 0 });
+    const afterFocus = loadState().state;
+    expect(afterFocus.activeSession).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: null,
+      blockIndex: 0,
+      phaseStartedAt: START + 60_000,
+    });
+    expect(afterFocus.cronogramas[0].sessions).toHaveLength(1);
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.queryByText('Aguardando')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Iniciar foco' })).not.toBeInTheDocument();
+    expect(screen.getByText('Foco')).toBeInTheDocument();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
+    expect(screen.getByRole('button', { name: 'Pausa de emergência' })).toBeInTheDocument();
+    expect(calls).toHaveLength(3);
+    expect(loadState().state.activeSession).toMatchObject({
+      phase: 'foco',
+      pendingPhase: null,
+      blockIndex: 1,
+      phaseStartedAt: START + 120_000,
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText('Sessão concluída')).toBeInTheDocument();
+    expect(screen.getByText('Preparar sessão')).toBeInTheDocument();
+    expect(calls).toHaveLength(4);
+    expect(calls[3]).toMatchObject({ src: '/alarm_sound.mp3', muted: false, currentTime: 0 });
+
+    const finalState = loadState().state;
+    expect(finalState.activeSession).toBeNull();
+    const records = finalState.cronogramas[0].sessions;
+    expect(records).toHaveLength(2);
+    expect(records.map((record) => record.blockIndex)).toEqual([0, 1]);
+    expect(records.map((record) => record.status)).toEqual(['concluida', 'concluida']);
+    expect(records.map((record) => record.focusSeconds)).toEqual([60, 60]);
+    expect(records[0].endedAt).toBe(START + 60_000);
+    expect(records[1].endedAt).toBe(START + 180_000);
+  });
+
+  it('troca de Automático para Manual durante um bloco em contagem e entra em espera no término', () => {
+    seedState(
+      makeState(
+        [
+          makeCronogramaFaculdade({
+            disciplines: [
+              makeDiscipline('d1', 'Matemática', {
+                timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 1 },
+              }),
+            ],
+          }),
+        ],
+        null,
+        'automatic',
+      ),
+    );
+    renderScreen();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:00:30');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Manual' }));
+    expect(screen.getByRole('button', { name: 'Pausa de emergência' })).toBeInTheDocument();
+    expect(screen.queryByText('Aguardando')).not.toBeInTheDocument();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:00:30');
+    expect(loadState().state.blockTransitionMode).toBe('manual');
+    expect(loadState().state.activeSession).toMatchObject({
+      phase: 'foco',
+      pendingPhase: null,
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(screen.getByText('Aguardando')).toBeInTheDocument();
+    expect(
+      screen.getByText('Foco concluído. Aguardando você iniciar o intervalo.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Iniciar intervalo' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Pausa de emergência' }),
+    ).not.toBeInTheDocument();
+    expect(loadState().state.activeSession).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: 'intervalo',
+      blockIndex: 0,
+    });
+  });
+
+  it('troca de Manual para Automático durante a espera sem iniciar o bloco e mantém a pausa indisponível', () => {
+    const { calls, instances } = installAlarmAudioMock();
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 1 },
+            }),
+          ],
+        }),
+      ]),
+    );
+    renderScreen();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText('Aguardando')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Iniciar intervalo' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Pausa de emergência' }),
+    ).not.toBeInTheDocument();
+    expect(calls).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Automático' }));
+    expect(loadState().state.blockTransitionMode).toBe('automatic');
+    expect(loadState().state.activeSession).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: 'intervalo',
+      blockIndex: 0,
+    });
+    expect(screen.getByText('Aguardando')).toBeInTheDocument();
+    expect(
+      screen.getByText('Foco concluído. Aguardando você iniciar o intervalo.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Iniciar intervalo' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Pausa de emergência' }),
+    ).not.toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(screen.getByText('Aguardando')).toBeInTheDocument();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
+    expect(calls).toHaveLength(2);
+    expect(loadState().state.activeSession?.pendingPhase).toBe('intervalo');
+
+    instances[0].pause.mockClear();
+    instances[0].currentTime = 9;
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar intervalo' }));
+    expect(instances[0].pause).toHaveBeenCalledTimes(1);
+    expect(instances[0].currentTime).toBe(0);
+    expect(screen.queryByText('Aguardando')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pausa de emergência' })).toBeInTheDocument();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
+    expect(calls).toHaveLength(2);
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.queryByText('Aguardando')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Iniciar foco' })).not.toBeInTheDocument();
+    expect(screen.getByText('Bloco 2 de 2')).toBeInTheDocument();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
+    expect(calls).toHaveLength(3);
+    expect(loadState().state.activeSession).toMatchObject({
+      phase: 'foco',
+      pendingPhase: null,
+      blockIndex: 1,
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText('Sessão concluída')).toBeInTheDocument();
+    expect(calls).toHaveLength(4);
+    expect(loadState().state.cronogramas[0].sessions).toHaveLength(2);
+  });
+
+  it('recarrega durante a espera após trocar para Automático e restaura a preferência sem contar o bloco pendente', () => {
+    seedState(
+      makeState([
+        makeCronogramaFaculdade({
+          disciplines: [
+            makeDiscipline('d1', 'Matemática', {
+              timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 1 },
+            }),
+          ],
+        }),
+      ]),
+    );
+    const first = renderScreen();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    fireEvent.click(screen.getByRole('radio', { name: 'Automático' }));
+    expect(loadState().state.activeSession?.pendingPhase).toBe('intervalo');
+    expect(loadState().state.blockTransitionMode).toBe('automatic');
+
+    first.unmount();
+    renderScreen();
+    expect(screen.getByRole('radio', { name: 'Automático' })).toBeChecked();
+    expect(screen.queryByText('Sessão em andamento')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Foco concluído. Aguardando você iniciar o intervalo.'),
+    ).not.toBeInTheDocument();
+
+    const recovered = loadState().state;
+    expect(recovered.blockTransitionMode).toBe('automatic');
+    expect(recovered.activeSession).toBeNull();
+    expect(recovered.cronogramas[0].sessions).toHaveLength(1);
+    expect(recovered.cronogramas[0].sessions[0]).toMatchObject({
+      blockIndex: 0,
+      status: 'concluida',
+      focusSeconds: 60,
+    });
+  });
+
+  it('exibe fallback visual do alarme nas transições automáticas e na conclusão', () => {
+    vi.stubGlobal('Audio', undefined);
+    seedState(
+      makeState(
+        [
+          makeCronogramaFaculdade({
+            disciplines: [
+              makeDiscipline('d1', 'Matemática', {
+                timerPreset: { focusMinutes: 1, breakMinutes: 1, pauses: 1 },
+              }),
+            ],
+          }),
+        ],
+        null,
+        'automatic',
+      ),
+    );
+    renderScreen();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Matemática' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    expect(
+      screen.getByText(
+        'O alarme sonoro não está disponível neste navegador. As mudanças de fase serão indicadas na tela.',
+      ),
+    ).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(
+      screen.getByText('O alarme sonoro não pôde ser tocado. A mudança de fase foi indicada na tela.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Intervalo')).toBeInTheDocument();
+    expect(screen.queryByText('Aguardando')).not.toBeInTheDocument();
+    expect(loadState().state.activeSession).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: null,
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText('Foco')).toBeInTheDocument();
+    expect(screen.getByText('Bloco 2 de 2')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText('Sessão concluída')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'O alarme sonoro não pôde ser tocado. A conclusão da sessão foi indicada na tela.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('exibe fallback visual quando o áudio não está disponível', () => {
@@ -958,7 +1364,7 @@ describe('Tela Estudar', () => {
     expect(screen.getByText('Sessão em andamento')).toBeInTheDocument();
     expect(screen.getByText('Cronograma: Faculdade')).toBeInTheDocument();
     expect(screen.getByText('Bloco 1 de 2')).toBeInTheDocument();
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('02:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:02:00');
 
     const started = loadState().state;
     expect(started.activeSession).toMatchObject({
@@ -992,7 +1398,7 @@ describe('Tela Estudar', () => {
     });
     expect(screen.getByText('Aguardando')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Iniciar intervalo' })).toBeInTheDocument();
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('01:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
 
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar intervalo' }));
     act(() => {
@@ -1001,7 +1407,7 @@ describe('Tela Estudar', () => {
     expect(screen.getByText('Aguardando')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Iniciar foco' })).toBeInTheDocument();
     expect(screen.getByText('Bloco 2 de 2')).toBeInTheDocument();
-    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('03:00');
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:03:00');
 
     fireEvent.click(screen.getByRole('button', { name: 'Iniciar foco' }));
     act(() => {
@@ -1031,6 +1437,102 @@ describe('Tela Estudar', () => {
       localDate: '2026-12-22',
     });
     expect(records[0].sessionId).toBe(records[1].sessionId);
+    expect(finalState.cronogramas[0].disciplines[0].timerPreset).toEqual({
+      focusMinutes: 30,
+      breakMinutes: 6,
+      pauses: 2,
+    });
+    expect(finalState.cronogramas[0].disciplines[1].timerPreset).toEqual({
+      focusMinutes: 50,
+      breakMinutes: 10,
+      pauses: 3,
+    });
+  });
+
+  it('no modo Automático executa Dia da grade sem espera, toca o alarme em cada término e preserva presets', () => {
+    const { calls } = installAlarmAudioMock();
+    seedState(
+      makeState(
+        [
+          makeCronogramaFaculdade({
+            disciplines: [
+              makeDiscipline('d1', 'Matemática', {
+                timerPreset: { focusMinutes: 30, breakMinutes: 6, pauses: 2 },
+              }),
+              makeDiscipline('d2', 'Física', {
+                timerPreset: { focusMinutes: 50, breakMinutes: 10, pauses: 3 },
+              }),
+            ],
+            scheduleEntries: [
+              makeScheduleEntry('e1', {
+                disciplineId: 'd1',
+                dayOfWeek: 1,
+                startMinutes: 8 * 60,
+                endMinutes: 8 * 60 + 1,
+              }),
+              makeScheduleEntry('e2', {
+                disciplineId: 'd2',
+                dayOfWeek: 1,
+                startMinutes: 8 * 60 + 10,
+                endMinutes: 8 * 60 + 12,
+              }),
+            ],
+          }),
+        ],
+        null,
+        'automatic',
+      ),
+    );
+    renderScreen();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Dia da grade' }));
+    fireEvent.change(screen.getByLabelText('Dia da semana'), {
+      target: { value: '1' },
+    });
+    fireEvent.change(screen.getByLabelText('Intervalo (minutos)'), {
+      target: { value: '1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sessão' }));
+    expect(screen.getByRole('radio', { name: 'Automático' })).toBeChecked();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
+    expect(calls).toHaveLength(1);
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.queryByText('Aguardando')).not.toBeInTheDocument();
+    expect(screen.getByText('Intervalo')).toBeInTheDocument();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:01:00');
+    expect(calls).toHaveLength(2);
+    expect(loadState().state.activeSession).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: null,
+      blockIndex: 0,
+      phaseStartedAt: START + 60_000,
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.queryByText('Aguardando')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Iniciar foco' })).not.toBeInTheDocument();
+    expect(screen.getByText('Foco')).toBeInTheDocument();
+    expect(screen.getByText('Bloco 2 de 2')).toBeInTheDocument();
+    expect(screen.getByTestId('timer-countdown')).toHaveTextContent('00:02:00');
+    expect(calls).toHaveLength(3);
+
+    act(() => {
+      vi.advanceTimersByTime(120_000);
+    });
+    expect(screen.getByText('Sessão concluída')).toBeInTheDocument();
+    expect(calls).toHaveLength(4);
+
+    const finalState = loadState().state;
+    expect(finalState.activeSession).toBeNull();
+    const records = finalState.cronogramas[0].sessions;
+    expect(records.map((record) => record.blockIndex)).toEqual([0, 1]);
+    expect(records.map((record) => record.focusSeconds)).toEqual([60, 120]);
+    expect(records.every((record) => record.status === 'concluida')).toBe(true);
     expect(finalState.cronogramas[0].disciplines[0].timerPreset).toEqual({
       focusMinutes: 30,
       breakMinutes: 6,

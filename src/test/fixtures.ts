@@ -1,9 +1,11 @@
 import { saveState } from '../domain/storage';
 import { createSessionSnapshot } from '../domain/timer';
 import {
+  DEFAULT_BLOCK_TRANSITION_MODE,
   DEFAULT_TIMER_PRESET,
   SCHEMA_VERSION,
   type AppState,
+  type BlockTransitionMode,
   type Cronograma,
   type Discipline,
   type Goal,
@@ -79,8 +81,9 @@ export function makeScheduleEntry(
 export function makeState(
   cronogramas: Cronograma[] = [],
   activeSession: SessionSnapshot | null = null,
+  blockTransitionMode: BlockTransitionMode = DEFAULT_BLOCK_TRANSITION_MODE,
 ): AppState {
-  return { schemaVersion: SCHEMA_VERSION, cronogramas, activeSession };
+  return { schemaVersion: SCHEMA_VERSION, cronogramas, activeSession, blockTransitionMode };
 }
 
 export interface RecordFixtureInput {

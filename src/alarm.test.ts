@@ -4,6 +4,7 @@ import {
   isAlarmUnlocked,
   playAlarm,
   resetAlarm,
+  stopAlarm,
   unlockAlarm,
 } from './alarm';
 
@@ -115,6 +116,57 @@ describe('alarme com alarm_sound.mp3', () => {
   it('retorna false quando play lança erro de forma síncrona', () => {
     installAudioMock({ throwOnPlay: true });
     expect(playAlarm()).toBe(false);
+  });
+
+  it('para o alarme pausando e rebobinando sem perder o elemento desbloqueado', async () => {
+    vi.stubGlobal('Audio', undefined);
+    expect(() => stopAlarm()).not.toThrow();
+
+    const { instances } = installAudioMock();
+    expect(unlockAlarm()).toBe(true);
+    await flushPromises();
+    const audio = instances[0];
+    audio.pause.mockClear();
+
+    expect(playAlarm()).toBe(true);
+    audio.currentTime = 12;
+    audio.pause.mockClear();
+    stopAlarm();
+
+    expect(audio.pause).toHaveBeenCalledTimes(1);
+    expect(audio.currentTime).toBe(0);
+    expect(isAlarmUnlocked()).toBe(true);
+    expect(instances).toHaveLength(1);
+
+    expect(playAlarm()).toBe(true);
+    expect(instances).toHaveLength(1);
+    expect(audio.play).toHaveBeenCalledTimes(3);
+  });
+
+  it('ignora erro pendente da reprodução depois de parar o alarme', async () => {
+    let rejectPlay!: (error: Error) => void;
+    class PendingAudio {
+      src = '';
+      preload = '';
+      muted = false;
+      currentTime = 0;
+      pause = vi.fn();
+      play = vi.fn(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectPlay = reject;
+          }),
+      );
+    }
+    vi.stubGlobal('Audio', PendingAudio);
+    const onPlaybackError = vi.fn();
+
+    expect(playAlarm(onPlaybackError)).toBe(true);
+    stopAlarm();
+    rejectPlay(new Error('interrompido'));
+    await flushPromises();
+
+    expect(onPlaybackError).not.toHaveBeenCalled();
   });
 
   it('aciona o fallback quando a reprodução é rejeitada pelo navegador', async () => {

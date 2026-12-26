@@ -57,6 +57,7 @@ function Probe() {
       <p data-testid="active">
         {store.state.activeSession ? store.state.activeSession.id : 'nenhuma'}
       </p>
+      <p data-testid="transition-mode">{store.state.blockTransitionMode}</p>
       <p data-testid="preset">
         {firstDiscipline
           ? `${firstDiscipline.timerPreset.focusMinutes}/${firstDiscipline.timerPreset.breakMinutes}/${firstDiscipline.timerPreset.pauses}`
@@ -120,7 +121,12 @@ function makeCronograma(
 }
 
 function stateWith(...cronogramas: Cronograma[]): AppState {
-  return { schemaVersion: 2, cronogramas, activeSession: null };
+  return {
+    schemaVersion: 2,
+    cronogramas,
+    activeSession: null,
+    blockTransitionMode: 'manual',
+  };
 }
 
 function sessionSnapshot(
@@ -373,6 +379,146 @@ describe('store central v2 e persistência', () => {
       status: 'concluida',
       focusSeconds: 1500,
     });
+  });
+
+  it('persiste a preferência global de transição entre recargas e ignora valores inválidos', () => {
+    saveState(
+      stateWith(
+        makeCronograma('c1', 'Faculdade'),
+        makeCronograma('c2', 'Concurso'),
+      ),
+    );
+    const first = renderStore();
+    expect(screen.getByTestId('transition-mode')).toHaveTextContent('manual');
+
+    act(() => {
+      getStore().dispatch({
+        type: 'preferences/block-transition-mode',
+        mode: 'automatic',
+      });
+    });
+    expect(screen.getByTestId('transition-mode')).toHaveTextContent('automatic');
+    expect(loadState().state.blockTransitionMode).toBe('automatic');
+
+    act(() => {
+      getStore().dispatch({
+        type: 'preferences/block-transition-mode',
+        mode: 'invalido' as 'manual',
+      });
+    });
+    expect(screen.getByTestId('transition-mode')).toHaveTextContent('automatic');
+    expect(loadState().state.blockTransitionMode).toBe('automatic');
+
+    first.unmount();
+    renderStore();
+    expect(screen.getByTestId('transition-mode')).toHaveTextContent('automatic');
+
+    act(() => {
+      getStore().selectCronograma('c2');
+      getStore().dispatch({
+        type: 'preferences/block-transition-mode',
+        mode: 'manual',
+      });
+    });
+    expect(screen.getByTestId('transition-mode')).toHaveTextContent('manual');
+    expect(loadState().state.blockTransitionMode).toBe('manual');
+  });
+
+  it('recupera sessão ativa no modo Automático avançando todos os blocos vencidos', () => {
+    const now = 1_000_000;
+    const cronograma = makeCronograma('c1', 'Faculdade', {
+      disciplines: [makeDiscipline('d1', 'Matemática')],
+    });
+    const preset = { focusMinutes: 1, breakMinutes: 1, pauses: 1 };
+    const snapshot = sessionSnapshot(
+      cronograma,
+      [
+        { id: 'd1', name: 'Matemática' },
+        { id: 'd1', name: 'Matemática' },
+      ],
+      now,
+      'sess-auto',
+      { preset, focusSeconds: 60 },
+    );
+    saveState({
+      ...stateWith(cronograma),
+      blockTransitionMode: 'automatic',
+      activeSession: { ...snapshot, heartbeatAt: now + 180_000 },
+    });
+
+    const first = renderStore();
+    expect(screen.getByTestId('transition-mode')).toHaveTextContent('automatic');
+    expect(screen.getByTestId('active')).toHaveTextContent('nenhuma');
+    expect(screen.getByTestId('all-records')).toHaveTextContent('2');
+
+    const persisted = loadState().state;
+    expect(persisted.activeSession).toBeNull();
+    expect(persisted.blockTransitionMode).toBe('automatic');
+    const records = persisted.cronogramas[0].sessions;
+    expect(records).toHaveLength(2);
+    expect(records.map((record) => record.blockIndex)).toEqual([0, 1]);
+    expect(records.map((record) => record.status)).toEqual(['concluida', 'concluida']);
+    expect(records.map((record) => record.focusSeconds)).toEqual([60, 60]);
+    expect(records.map((record) => record.endedAt)).toEqual([now + 60_000, now + 180_000]);
+
+    first.unmount();
+    renderStore();
+    expect(screen.getByTestId('all-records')).toHaveTextContent('2');
+    expect(loadState().state.cronogramas[0].sessions).toHaveLength(2);
+  });
+
+  it('aplica a preferência no flush de pagehide durante sessão ativa', () => {
+    const now = 3_000_000;
+    const dateNow = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const cronograma = makeCronograma('c1', 'Faculdade', {
+        disciplines: [makeDiscipline('d1', 'Matemática')],
+      });
+      const preset = { focusMinutes: 1, breakMinutes: 1, pauses: 1 };
+      saveState({ ...stateWith(cronograma), blockTransitionMode: 'automatic' });
+      renderStore();
+
+      const snapshot = sessionSnapshot(
+        cronograma,
+        [
+          { id: 'd1', name: 'Matemática' },
+          { id: 'd1', name: 'Matemática' },
+        ],
+        now,
+        'sess-flush',
+        { preset, focusSeconds: 60 },
+      );
+      act(() => {
+        getStore().dispatch({
+          type: 'session/start',
+          snapshot,
+          preset,
+          now,
+        });
+      });
+
+      dateNow.mockReturnValue(now + 60_000);
+      act(() => {
+        window.dispatchEvent(new Event('pagehide'));
+      });
+
+      const flushed = loadState().state;
+      expect(flushed.activeSession).toMatchObject({
+        id: 'sess-flush',
+        phase: 'intervalo',
+        pendingPhase: null,
+        blockIndex: 0,
+        phaseStartedAt: now + 60_000,
+      });
+      expect(flushed.cronogramas[0].sessions).toHaveLength(1);
+      expect(flushed.cronogramas[0].sessions[0]).toMatchObject({
+        blockIndex: 0,
+        status: 'concluida',
+        focusSeconds: 60,
+      });
+    } finally {
+      dateNow.mockRestore();
+    }
   });
 
   it('descarta snapshot ativo órfão com aviso e sem criar registro', () => {
@@ -637,6 +783,70 @@ describe('ações de sessão no store', () => {
     expect(c1Sessions.every((record) => record.sessionId === 'sess-advance')).toBe(true);
     expect(c1Sessions.every((record) => record.cronogramaId === 'c1')).toBe(true);
     expect(state.cronogramas.find((item) => item.id === 'c2')?.sessions).toEqual([]);
+  });
+
+  it('troca a preferência para Automático durante a espera sem iniciar o bloco pendente', () => {
+    const c1 = makeCronograma('c1', 'Faculdade', {
+      disciplines: [makeDiscipline('d1', 'Matemática')],
+    });
+    saveState(stateWith(c1));
+    renderStore();
+
+    const now = 2_000_000;
+    const preset = { focusMinutes: 1, breakMinutes: 1, pauses: 1 };
+    const snapshot = sessionSnapshot(
+      c1,
+      [
+        { id: 'd1', name: 'Matemática' },
+        { id: 'd1', name: 'Matemática' },
+      ],
+      now,
+      'sess-wait-mode',
+      { preset, focusSeconds: 60 },
+    );
+    const atBreakEnd = advanceSession(snapshot, now + 60_000);
+    expect(atBreakEnd.snapshot.pendingPhase).toBe('intervalo');
+
+    act(() => {
+      const store = getStore();
+      store.dispatch({ type: 'session/start', snapshot, preset, now });
+      store.dispatch({
+        type: 'session/advance',
+        snapshot: atBreakEnd.snapshot,
+        records: atBreakEnd.completedRecords,
+        completed: false,
+      });
+    });
+
+    act(() => {
+      getStore().dispatch({
+        type: 'preferences/block-transition-mode',
+        mode: 'automatic',
+      });
+    });
+
+    const state = loadState().state;
+    expect(state.blockTransitionMode).toBe('automatic');
+    expect(state.activeSession).toMatchObject({
+      id: 'sess-wait-mode',
+      phase: 'intervalo',
+      pendingPhase: 'intervalo',
+      blockIndex: 0,
+      phaseStartedAt: now + 60_000,
+    });
+    expect(state.cronogramas[0].sessions).toHaveLength(1);
+
+    const started = startPendingPhase(state.activeSession!, now + 500_000);
+    act(() => {
+      getStore().dispatch({ type: 'session/start-next', snapshot: started });
+    });
+    const afterStart = loadState().state;
+    expect(afterStart.activeSession).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: null,
+      phaseStartedAt: now + 500_000,
+    });
+    expect(loadState().state.blockTransitionMode).toBe('automatic');
   });
 
   it('finaliza sessão manualmente gravando só os registros recebidos e ignorando sessão diferente', () => {

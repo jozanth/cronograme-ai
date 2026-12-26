@@ -123,6 +123,7 @@ describe('migração v1 → v2', () => {
         },
       ],
       activeSession: null,
+      blockTransitionMode: 'manual',
     };
     expect(result.state).toEqual(expected);
   });
