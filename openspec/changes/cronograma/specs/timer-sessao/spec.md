@@ -117,31 +117,69 @@ As entradas da grade do dia selecionado MUST ser ordenadas pelo horário de iní
 - **WHEN** o dia selecionado possui três entradas na grade
 - **THEN** o sistema prepara três blocos de foco e define automaticamente duas pausas entre eles
 
-### Requirement: Sequência de foco e intervalos
-Uma sessão SHALL executar blocos de foco e intervalos conforme o plano confirmado, sempre iniciando e terminando em foco. No modo manual, `N` pausas MUST produzir `N` intervalos e `N + 1` blocos de foco; no modo Dia da grade, `K` entradas MUST produzir `K` blocos de foco e `K - 1` intervalos. Ao finalizar um bloco que não seja o último bloco de foco, o sistema MUST aguardar ação do usuário para iniciar o próximo bloco. O último bloco de foco MUST encerrar a sessão automaticamente ao terminar.
+### Requirement: Preferência global de transição entre blocos
+O sistema SHALL oferecer a preferência global `blockTransitionMode`, com os valores `manual` (padrão) e `automatic`, aplicada a todos os cronogramas. A preferência MUST ser visível e alterável na tela Estudar antes e durante uma sessão e MUST ser persistida localmente. Na primeira utilização e ao carregar dados persistidos sem essa preferência, o valor MUST ser `manual`.
 
-#### Scenario: Sessão manual com duas pausas
-- **WHEN** uma sessão manual é iniciada com quantidade de pausas igual a 2
-- **THEN** o plano executa foco, intervalo, foco, intervalo e foco; após cada bloco que não seja o último foco, o próximo só inicia quando o usuário acionar o início
+#### Scenario: Preferência padrão Manual
+- **WHEN** o usuário usa o app pela primeira vez ou carrega dados persistidos sem preferência de transição
+- **THEN** o modo de transição exibido e aplicado é Manual
+
+#### Scenario: Preferência compartilhada entre cronogramas
+- **WHEN** o usuário altera a preferência de transição para Automático em um cronograma
+- **THEN** todos os cronogramas passam a usar a transição Automático na próxima fronteira de bloco
+
+#### Scenario: Alterar de Automático para Manual durante um bloco em contagem
+- **WHEN** o usuário muda a preferência de Automático para Manual enquanto um bloco está em contagem
+- **THEN** o bloco atual continua até terminar e, no término, a sessão entra em espera para iniciar o próximo bloco manualmente
+
+#### Scenario: Alterar para Automático durante a espera manual
+- **WHEN** a sessão está em espera com a ação para iniciar o próximo bloco e o usuário muda a preferência de Manual para Automático
+- **THEN** a sessão continua em espera e o bloco pendente só começa quando o usuário aciona o botão de iniciar, passando as transições automáticas a valer a partir do término desse bloco
+
+#### Scenario: Persistir a preferência de transição
+- **WHEN** o usuário altera a preferência de transição e recarrega o app
+- **THEN** a preferência escolhida permanece aplicada em todos os cronogramas
+
+### Requirement: Proporção de blocos e intervalos
+Uma sessão SHALL executar blocos de foco e intervalos conforme o plano confirmado, sempre iniciando e terminando em foco. No modo de montagem manual, `N` pausas MUST produzir `N` intervalos e `N + 1` blocos de foco; no modo Dia da grade, `K` entradas MUST produzir `K` blocos de foco e `K - 1` intervalos. O último bloco de foco MUST encerrar a sessão automaticamente ao terminar em qualquer modo de transição.
 
 #### Scenario: Sessão manual sem pausas
 - **WHEN** uma sessão manual é iniciada com quantidade de pausas igual a 0
-- **THEN** executa um único bloco de foco e encerra ao final dele
+- **THEN** executa um único bloco de foco e encerra ao final dele em qualquer modo de transição
 
-#### Scenario: Sessão pelo dia da grade com dois blocos
-- **WHEN** uma sessão é iniciada pelo modo Dia da grade com dois blocos
+### Requirement: Transição entre blocos
+Ao finalizar um bloco que não seja o último bloco de foco, o próximo bloco MUST iniciar conforme a preferência global vigente: no modo de transição Manual, o sistema MUST aguardar ação do usuário; no modo de transição Automático, o próximo bloco MUST iniciar automaticamente sem espera.
+
+#### Scenario: Sessão manual com duas pausas no modo de transição Manual
+- **WHEN** uma sessão é iniciada pelo modo de montagem manual com quantidade de pausas igual a 2 e preferência de transição Manual
+- **THEN** o plano executa foco, intervalo, foco, intervalo e foco; após cada bloco que não seja o último foco, o próximo só inicia quando o usuário acionar o início
+
+#### Scenario: Sessão com transição Automático
+- **WHEN** uma sessão com mais de um bloco é iniciada com preferência de transição Automático
+- **THEN** ao terminar cada bloco que não seja o último foco, o próximo bloco (intervalo ou foco) inicia automaticamente, sem estado de espera
+
+#### Scenario: Sessão pelo dia da grade no modo de transição Manual
+- **WHEN** uma sessão é iniciada pelo modo Dia da grade com dois blocos e preferência de transição Manual
 - **THEN** o primeiro bloco de foco aguarda ação do usuário para iniciar o intervalo, o intervalo aguarda ação do usuário para iniciar o segundo foco, e o segundo foco encerra a sessão ao final
 
+#### Scenario: Sessão pelo dia da grade no modo de transição Automático
+- **WHEN** uma sessão é iniciada pelo modo Dia da grade com dois blocos e preferência de transição Automático
+- **THEN** o intervalo inicia automaticamente ao final do primeiro foco, o segundo foco inicia automaticamente ao final do intervalo e o segundo foco encerra a sessão ao final
+
 ### Requirement: Exibição da fase e do tempo restante
-Durante a sessão ativa, o sistema SHALL exibir a disciplina e o subtópico do bloco atual ou do próximo bloco, a fase atual (foco, intervalo ou aguardando início), a contagem regressiva em minutos e segundos do bloco em andamento e o progresso de blocos de foco no formato "Bloco X de Y".
+Durante a sessão ativa, o sistema SHALL exibir a disciplina e o subtópico do bloco atual ou do próximo bloco, a fase atual (foco, intervalo ou aguardando início enquanto houver espera pendente), a contagem regressiva em minutos e segundos do bloco em andamento e o progresso de blocos de foco no formato "Bloco X de Y".
 
 #### Scenario: Contagem regressiva do bloco em andamento
 - **WHEN** um bloco de foco ou intervalo está em andamento
 - **THEN** a contagem regressiva exibida diminui a cada segundo até zerar
 
-#### Scenario: Aguardar início do próximo bloco
-- **WHEN** um bloco de foco ou intervalo termina e ainda há próximo bloco na sessão
+#### Scenario: Aguardar início do próximo bloco no modo Manual
+- **WHEN** um bloco de foco ou intervalo termina com preferência de transição Manual, ainda há próximo bloco na sessão e não existe espera pendente
 - **THEN** o sistema exibe estado de espera com indicação clara do próximo bloco e não inicia a contagem regressiva até o usuário confirmar o início
+
+#### Scenario: Transição automática sem estado de espera
+- **WHEN** um bloco termina com preferência de transição Automático e não há uma espera pendente iniciada no modo Manual
+- **THEN** o próximo bloco inicia imediatamente e a tela exibe a fase em andamento, sem o estado "Aguardando"
 
 #### Scenario: Indicar progresso de blocos
 - **WHEN** a sessão com Y blocos de foco está em andamento ou aguardando o próximo bloco
@@ -152,45 +190,60 @@ Durante a sessão ativa, o sistema SHALL exibir a disciplina e o subtópico do b
 - **THEN** a tela exibe a disciplina e o subtópico daquele bloco
 
 ### Requirement: Alarme sonoro
-O sistema SHALL emitir o som padrão `alarm_sound.mp3` ao final de cada bloco, tanto nos blocos de foco quanto nos intervalos, inclusive no último bloco de foco. O alarme MUST tocar sem exigir interação no momento do término; se o áudio não puder ser reproduzido, o sistema SHALL manter a mudança de estado com aviso visual em pt-BR.
+O sistema SHALL emitir o som padrão `alarm_sound.mp3` ao final de cada bloco, tanto nos blocos de foco quanto nos intervalos, inclusive no último bloco de foco, nos modos de transição Manual e Automático. O alarme MUST tocar sem exigir interação no momento do término; se o áudio não puder ser reproduzido, o sistema SHALL manter a mudança de estado com aviso visual em pt-BR.
 
-#### Scenario: Alarme ao finalizar bloco de foco com próximo intervalo
-- **WHEN** um bloco de foco termina e há um intervalo seguinte
+#### Scenario: Alarme ao finalizar bloco de foco com próximo intervalo no modo Manual
+- **WHEN** um bloco de foco termina com preferência Manual e há um intervalo seguinte
 - **THEN** o som `alarm_sound.mp3` toca e a sessão entra em estado de espera para iniciar o intervalo
 
-#### Scenario: Alarme ao finalizar intervalo
-- **WHEN** um bloco de intervalo termina e há um próximo bloco de foco
+#### Scenario: Alarme ao finalizar intervalo no modo Manual
+- **WHEN** um bloco de intervalo termina com preferência Manual e há um próximo bloco de foco
 - **THEN** o som `alarm_sound.mp3` toca e a sessão entra em estado de espera para iniciar o próximo bloco de foco
 
+#### Scenario: Alarme com transição automática ao finalizar foco
+- **WHEN** um bloco de foco termina com preferência Automático e não há espera pendente
+- **THEN** o som `alarm_sound.mp3` toca e o intervalo seguinte inicia automaticamente
+
+#### Scenario: Alarme com transição automática ao finalizar intervalo
+- **WHEN** um bloco de intervalo termina com preferência Automático
+- **THEN** o som `alarm_sound.mp3` toca e o próximo bloco de foco inicia automaticamente
+
 #### Scenario: Alarme no fim da sessão
-- **WHEN** o último bloco de foco termina
+- **WHEN** o último bloco de foco termina em qualquer modo de transição
 - **THEN** o som `alarm_sound.mp3` toca e a sessão é marcada como concluída
 
 #### Scenario: Falha ao reproduzir o alarme
-- **WHEN** o navegador bloqueia ou falha ao reproduzir `alarm_sound.mp3` no término de um bloco
+- **WHEN** o navegador bloqueia ou falha ao reproduzir `alarm_sound.mp3` no término de um bloco em qualquer modo de transição
 - **THEN** o sistema exibe aviso visual em pt-BR e mantém a transição de estado do bloco
 
-### Requirement: Início manual do próximo bloco
-Após o término de qualquer bloco que não seja o último bloco de foco, o sistema SHALL exigir que o usuário pressione um botão para iniciar o próximo bloco. O botão MUST indicar claramente se o próximo bloco é um intervalo ou um foco, e a contagem do próximo bloco só MUST começar após essa ação.
+### Requirement: Início manual do próximo bloco no modo Manual
+No modo de transição Manual, após o término de qualquer bloco que não seja o último bloco de foco, o sistema SHALL exigir que o usuário pressione um botão para iniciar o próximo bloco. O botão MUST indicar claramente se o próximo bloco é um intervalo ou um foco, e a contagem do próximo bloco só MUST começar após essa ação.
 
 #### Scenario: Iniciar intervalo após bloco de foco
-- **WHEN** um bloco de foco termina e existe intervalo seguinte
+- **WHEN** um bloco de foco termina com preferência Manual e existe intervalo seguinte
 - **THEN** o sistema exibe ação para iniciar o intervalo e só inicia a contagem do intervalo quando o usuário a aciona
 
 #### Scenario: Iniciar foco após intervalo
-- **WHEN** um intervalo termina e existe próximo bloco de foco
+- **WHEN** um intervalo termina com preferência Manual e existe próximo bloco de foco
 - **THEN** o sistema exibe ação para iniciar o foco e só inicia a contagem do foco quando o usuário a aciona
-
-#### Scenario: Não exigir início após o último bloco
-- **WHEN** o último bloco de foco termina
-- **THEN** o sistema não exibe ação para iniciar próximo bloco e conclui a sessão
 
 #### Scenario: Não contar tempo enquanto aguarda início
 - **WHEN** a sessão está aguardando o usuário iniciar o próximo bloco
 - **THEN** nenhum segundo do intervalo ou do próximo foco é contabilizado até o início confirmado
 
+### Requirement: Transição automática sem ação do usuário
+No modo de transição Automático, o sistema MUST iniciar o próximo bloco sem exigir ação do usuário, exceto quando houver uma espera pendente iniciada antes da troca para Automático durante a espera.
+
+#### Scenario: Não exigir início manual no modo Automático
+- **WHEN** um bloco termina com preferência Automático e não há espera pendente
+- **THEN** o próximo bloco inicia sem ação do usuário e a tela não exibe botão para iniciar o próximo bloco
+
+#### Scenario: Não exigir início após o último bloco
+- **WHEN** o último bloco de foco termina em qualquer modo de transição
+- **THEN** o sistema não exibe ação para iniciar próximo bloco e conclui a sessão
+
 ### Requirement: Pausa de emergência
-Durante uma sessão ativa com contagem em andamento, o sistema SHALL oferecer um botão de pausa de emergência que congela o timer geral (fase atual e tempo restante) e, ao ser acionado novamente, retoma a contagem do mesmo ponto. O tempo em que o timer permanecer congelado MUST ser desconsiderado do tempo líquido estudado. Enquanto a sessão estiver aguardando o usuário iniciar o próximo bloco, a pausa de emergência MUST ficar indisponível.
+Durante uma sessão ativa com contagem em andamento, o sistema SHALL oferecer um botão de pausa de emergência que congela o timer geral (fase atual e tempo restante) e, ao ser acionado novamente, retoma a contagem do mesmo ponto. O tempo em que o timer permanecer congelado MUST ser desconsiderado do tempo líquido estudado.
 
 #### Scenario: Congelar o timer
 - **WHEN** o usuário aciona a pausa de emergência durante um bloco em andamento
@@ -203,6 +256,9 @@ Durante uma sessão ativa com contagem em andamento, o sistema SHALL oferecer um
 #### Scenario: Tempo congelado não conta
 - **WHEN** o timer permanece congelado pela pausa de emergência por qualquer período
 - **THEN** esse período não é somado ao tempo líquido estudado da sessão
+
+### Requirement: Pausa de emergência indisponível na espera
+Enquanto a sessão estiver no estado de espera para iniciar o próximo bloco, inclusive quando a preferência tiver sido trocada para Automático durante a espera, a pausa de emergência MUST ficar indisponível.
 
 #### Scenario: Pausa de emergência indisponível na espera do próximo bloco
 - **WHEN** a sessão está aguardando o usuário iniciar o próximo bloco
@@ -247,8 +303,8 @@ Ao carregar o app com uma sessão ainda ativa persistida, o sistema MUST finaliz
 - **THEN** a sessão é finalizada como interrompida, os blocos concluídos permanecem registrados e nenhum registro adicional é criado para o intervalo
 
 #### Scenario: Recarregar enquanto aguarda início do próximo bloco
-- **WHEN** o app é recarregado com uma sessão ativa salva aguardando o usuário iniciar o próximo bloco
-- **THEN** a sessão é finalizada como interrompida, os blocos concluídos permanecem registrados e nenhum tempo do bloco não iniciado é contabilizado
+- **WHEN** o app é recarregado com uma sessão ativa salva aguardando o usuário iniciar o próximo bloco, inclusive após trocar a preferência para Automático durante a espera
+- **THEN** a preferência de transição é restaurada, a sessão é finalizada como interrompida, os blocos concluídos permanecem registrados e nenhum tempo do bloco não iniciado é contabilizado
 
 #### Scenario: Recarregar novamente sem duplicar registros
 - **WHEN** o app é recarregado mais de uma vez após a recuperação da sessão ativa

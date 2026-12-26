@@ -1,6 +1,6 @@
 # Tasks
 
-> As tarefas 1–7 correspondem à entrega inicial (v1) já verificada. As tarefas 8–12 cobrem a revisão aprovada de escopo (sessões com várias disciplinas ou dia da grade, registros por bloco, metas com escopo, migração v2 e modais de remoção) e foram implementadas e verificadas conforme o registro de verificação ao final. As tarefas 13 cobrem a revisão do alarme MP3 e do início manual do próximo bloco, também implementada e verificada.
+> As tarefas 1–7 correspondem à entrega inicial (v1) já verificada. As tarefas 8–12 cobrem a revisão aprovada de escopo (sessões com várias disciplinas ou dia da grade, registros por bloco, metas com escopo, migração v2 e modais de remoção) e foram implementadas e verificadas conforme o registro de verificação ao final. As tarefas 13 cobrem a revisão do alarme MP3 e do início manual do próximo bloco, também implementada e verificada. As tarefas 14 registram a revisão da preferência global de transição Manual/Automático, ainda pendente de implementação.
 
 ## 1. Fundação do projeto
 
@@ -124,3 +124,12 @@
 - `npm test`: 18 arquivos de teste, 210 testes passando (domínio com `pendingPhase` e início manual, alarme HTMLAudioElement com `/alarm_sound.mp3`, store com `session/start-next` e recuperação em espera, UI Estudar com estado "Aguardando", botões "Iniciar intervalo"/"Iniciar foco", alarme em todos os blocos, fallback visual e reload em espera).
 - `npm run build`: TypeScript + Vite concluídos sem erros; `public/alarm_sound.mp3` copiado para `dist/alarm_sound.mp3`.
 - `openspec validate --all --strict --no-interactive`: changes `cronograma` e `multiplos-cronogramas` aprovados (2 passed, 0 failed; 4 INFO esperados sobre specs principais ausentes até o arquivamento).
+
+## 14. Revisão: preferência global de transição Manual/Automático
+
+- [ ] 14.1 Adicionar `blockTransitionMode` (`manual` padrão | `automatic`) ao estado global persistido, com ação no store, normalização de estados sem o campo para `manual` e carregamento preservando a preferência
+- [ ] 14.2 Adaptar o motor de timer para alternar entre espera manual (`pendingPhase`) e transição automática conforme a preferência, incluindo troca para Manual durante bloco em contagem e troca para Automático durante a espera sem iniciar o bloco pendente até o clique
+- [ ] 14.3 Exibir na tela Estudar o controle global "Transição entre blocos" (Manual/Automático) antes e durante a sessão, mantendo "Aguardando", botões "Iniciar intervalo"/"Iniciar foco" e bloqueio da pausa de emergência apenas enquanto houver espera pendente
+- [ ] 14.4 Manter o alarme `alarm_sound.mp3` ao final de todos os blocos e a conclusão automática do último foco nos dois modos de transição
+- [ ] 14.5 Atualizar testes de domínio, store, persistência, UI e integração cobrindo padrão Manual, transição automática, preferência compartilhada entre cronogramas, trocas durante bloco/espera, recarga e fallback de áudio
+- [ ] 14.6 Rodar `npm test`, `npm run build` e `openspec validate --all --strict --no-interactive` e adicionar o registro de verificação

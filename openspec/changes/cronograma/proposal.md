@@ -2,7 +2,7 @@
 
 ## Why
 
-Estudantes organizam seus estudos em ferramentas dispersas e não têm um registro confiável de quais tópicos estudaram nem de quanto tempo líquido realmente dedicaram a cada disciplina. Este app reúne, em pt-BR e em um único lugar local, o planejamento personalizável da semana e das metas, um timer configurável com alarme e o registro automático das horas líquidas estudadas. Esta revisão amplia essa flexibilidade para permitir estudar várias disciplinas na mesma sessão, partir da grade de um dia, acompanhar metas por subtópicos, ter feedback claro em toda remoção e controlar o início de cada bloco após o alarme.
+Estudantes organizam seus estudos em ferramentas dispersas e não têm um registro confiável de quais tópicos estudaram nem de quanto tempo líquido realmente dedicaram a cada disciplina. Este app reúne, em pt-BR e em um único lugar local, o planejamento personalizável da semana e das metas, um timer configurável com alarme e o registro automático das horas líquidas estudadas. Esta revisão amplia essa flexibilidade para permitir estudar várias disciplinas na mesma sessão, partir da grade de um dia, acompanhar metas por subtópicos, ter feedback claro em toda remoção e controlar o início de cada bloco após o alarme, podendo escolher entre espera manual ou transição automática.
 
 ## What Changes
 
@@ -16,8 +16,11 @@ Estudantes organizam seus estudos em ferramentas dispersas e não têm um regist
 - **Timer configurável com alarme**:
   - Antes de iniciar, o usuário escolhe entre montar a sessão com **uma ou mais disciplinas cadastradas** (quantidade livre, subtópicos opcionais por disciplina, ordem e organização dos blocos — alternar entre disciplinas ou uma disciplina por vez) ou selecionar um **dia da grade semanal**, em que cada horário da grade define a duração do bloco de foco.
   - A sessão alterna blocos de foco e intervalos: `qtd. pausas = N` gera `N` intervalos e `N + 1` blocos de foco no modo manual; no modo dia da grade, cada entrada gera um bloco e há intervalos entre blocos consecutivos.
-  - O som padrão `alarm_sound.mp3` toca ao final de cada bloco (foco e intervalo), inclusive no último bloco de foco.
-  - Ao final de cada bloco que não seja o último, a sessão entra em espera e só inicia o próximo bloco (intervalo ou foco) quando o usuário aciona o botão correspondente. O último bloco de foco conclui a sessão automaticamente.
+  - O som padrão `alarm_sound.mp3` toca ao final de cada bloco (foco e intervalo), inclusive no último bloco de foco, nos modos de transição Manual e Automático.
+  - O usuário escolhe uma preferência global de transição entre blocos — **Manual** (padrão) ou **Automático** — válida para todos os cronogramas, visível e alterável na tela Estudar antes e durante a sessão.
+  - No modo **Manual**, ao final de cada bloco que não seja o último bloco de foco, a sessão entra em espera e só inicia o próximo bloco (intervalo ou foco) quando o usuário aciona o botão correspondente.
+  - No modo **Automático**, ao final de cada bloco que não seja o último bloco de foco, o próximo bloco começa automaticamente após o alarme, sem espera.
+  - A troca de modo vale para a próxima fronteira de bloco: durante um bloco em contagem, mudar para Manual não interrompe o bloco atual e faz a espera valer no término dele; durante a espera manual, mudar para Automático mantém a espera e só aplica a transição automática depois que o usuário iniciar o bloco pendente. O último bloco de foco conclui a sessão automaticamente em ambos os modos.
   - **Pausa de emergência**: botão que congela e retoma o timer geral durante contagens em andamento; o tempo congelado não conta como tempo líquido.
 - **Registro automático por bloco de foco**: cada bloco executado gera um registro local com `sessionId` comum, disciplina, subtópico (quando houver), data/hora, tempo de foco líquido e status; blocos concluídos e o bloco parcial de uma interrupção são registrados separadamente.
 - **Horas líquidas**: soma apenas dos blocos de foco (intervalos, esperas entre blocos e pausas de emergência não contam), com dois recortes:
@@ -34,7 +37,7 @@ Estudantes organizam seus estudos em ferramentas dispersas e não têm um regist
 ### New Capabilities
 
 - `cronograma-planejamento`: cadastro de disciplinas e subtópicos opcionais, grade semanal (dia/horário -> disciplina), metas com escopo de disciplina inteira ou subtópicos (várias por disciplina), remoção em cascata e confirmação com modal de sucesso em remoções.
-- `timer-sessao`: preset de timer por disciplina, sessões com uma ou mais disciplinas ou por dia da grade, organização dos blocos definida pelo usuário, durações de foco do preset ou da grade, alarme padrão `alarm_sound.mp3`, início manual do próximo bloco após cada término (exceto o último), pausa de emergência e encerramento.
+- `timer-sessao`: preset de timer por disciplina, sessões com uma ou mais disciplinas ou por dia da grade, organização dos blocos definida pelo usuário, durações de foco do preset ou da grade, alarme padrão `alarm_sound.mp3`, preferência global entre início manual do próximo bloco e transição automática (padrão Manual), pausa de emergência e encerramento.
 - `registro-horas`: registro automático por bloco de foco com `sessionId`, cálculo/exibição de horas líquidas por disciplina e gerais do dia e progresso de metas filtrado pelo escopo.
 - `execucao-local-docker`: aplicação web local em pt-BR servida por um container via `docker compose up`, com dados persistidos exclusivamente no navegador (SQLite WASM).
 
@@ -44,7 +47,7 @@ Nenhuma (projeto greenfield, sem capacidades existentes).
 
 ## Impact
 
-- Atualiza a aplicação web (front-end, domínio, persistência local, testes e build de produção), `Dockerfile`, `docker-compose.yml` e ativos de interface em pt-BR para suportar sessões multi-disciplina/dia da grade, registros por bloco, metas com escopo, alarme por arquivo MP3 e início manual do próximo bloco.
+- Atualiza a aplicação web (front-end, domínio, persistência local, testes e build de produção), `Dockerfile`, `docker-compose.yml` e ativos de interface em pt-BR para suportar sessões multi-disciplina/dia da grade, registros por bloco, metas com escopo, alarme por arquivo MP3, preferência global de transição Manual/Automático e início manual do próximo bloco quando o modo Manual estiver ativo.
 - Requer migração automática do estado local da versão 1 para a versão 2, preservando disciplinas, grade, metas existentes e registros históricos.
 - Continua sem dependências de backend, banco de dados, autenticação ou serviços externos; os dados residem no navegador do usuário.
 - Requer apenas Docker disponível no ambiente para execução.
