@@ -136,6 +136,7 @@ export type AppAction =
       records: SessionRecord[];
       completed: boolean;
     }
+  | { type: 'session/start-next'; snapshot: SessionSnapshot }
   | { type: 'session/finish'; records: SessionRecord[]; sessionId?: string };
 
 function replaceCronograma(state: AppState, cronograma: Cronograma): AppState {
@@ -414,6 +415,26 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return {
         ...withRecords,
         activeSession: action.completed ? null : { ...action.snapshot },
+      };
+    }
+    case 'session/start-next': {
+      const active = state.activeSession;
+      if (!active || active.id !== action.snapshot.id) return state;
+      const pending = active.pendingPhase;
+      if (active.finished || (pending !== 'foco' && pending !== 'intervalo')) {
+        return state;
+      }
+      if (
+        action.snapshot.finished ||
+        action.snapshot.pendingPhase !== null ||
+        action.snapshot.phase !== pending
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        schemaVersion: SCHEMA_VERSION,
+        activeSession: { ...action.snapshot },
       };
     }
     case 'session/finish': {

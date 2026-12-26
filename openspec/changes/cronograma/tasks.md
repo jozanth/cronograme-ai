@@ -1,6 +1,6 @@
 # Tasks
 
-> As tarefas 1–7 correspondem à entrega inicial (v1) já verificada. As tarefas 8–12 cobrem a revisão aprovada de escopo (sessões com várias disciplinas ou dia da grade, registros por bloco, metas com escopo, migração v2 e modais de remoção) e foram implementadas e verificadas conforme o registro de verificação ao final.
+> As tarefas 1–7 correspondem à entrega inicial (v1) já verificada. As tarefas 8–12 cobrem a revisão aprovada de escopo (sessões com várias disciplinas ou dia da grade, registros por bloco, metas com escopo, migração v2 e modais de remoção) e foram implementadas e verificadas conforme o registro de verificação ao final. As tarefas 13 cobrem a revisão do alarme MP3 e do início manual do próximo bloco, também implementada e verificada.
 
 ## 1. Fundação do projeto
 
@@ -112,9 +112,15 @@
 
 ## 13. Revisão: alarme MP3 e início manual do próximo bloco
 
-- [ ] 13.1 Atualizar o domínio do timer para estado de espera entre blocos (`pendingPhase`), sem transição automática para o próximo bloco; só concluir automaticamente o último bloco de foco
-- [ ] 13.2 Adicionar ação pura/dispatch para iniciar manualmente o próximo bloco (intervalo ou foco) somente após confirmação do usuário
-- [ ] 13.3 Substituir o bipe por `alarm_sound.mp3` como som padrão (asset estático em `public/`), mantendo desbloqueio no gesto de início e fallback visual em pt-BR quando o áudio falhar
-- [ ] 13.4 Atualizar a UI de Estudar para tocar o alarme ao final de cada bloco, exibir estado de espera e mostrar botão "Iniciar intervalo" / "Iniciar foco" (exceto no último bloco)
-- [ ] 13.5 Ajustar persistência/recuperação para o estado de espera (reload mantém regra de interrupção, sem contar tempo do bloco não iniciado)
-- [ ] 13.6 Atualizar testes (domínio, alarme, store, telas/integração) e rodar `npm test`, `npm run build` e `openspec validate --all --strict --no-interactive`
+- [x] 13.1 Atualizar o domínio do timer para estado de espera entre blocos (`pendingPhase`), sem transição automática para o próximo bloco; só concluir automaticamente o último bloco de foco
+- [x] 13.2 Adicionar ação pura/dispatch para iniciar manualmente o próximo bloco (intervalo ou foco) somente após confirmação do usuário
+- [x] 13.3 Substituir o bipe por `alarm_sound.mp3` como som padrão (asset estático em `public/`), mantendo desbloqueio no gesto de início e fallback visual em pt-BR quando o áudio falhar
+- [x] 13.4 Atualizar a UI de Estudar para tocar o alarme ao final de cada bloco, exibir estado de espera e mostrar botão "Iniciar intervalo" / "Iniciar foco" (exceto no último bloco)
+- [x] 13.5 Ajustar persistência/recuperação para o estado de espera (reload mantém regra de interrupção, sem contar tempo do bloco não iniciado)
+- [x] 13.6 Atualizar testes (domínio, alarme, store, telas/integração) e rodar `npm test`, `npm run build` e `openspec validate --all --strict --no-interactive`
+
+## Registro de verificação (revisão: alarme MP3 e início manual)
+
+- `npm test`: 18 arquivos de teste, 210 testes passando (domínio com `pendingPhase` e início manual, alarme HTMLAudioElement com `/alarm_sound.mp3`, store com `session/start-next` e recuperação em espera, UI Estudar com estado "Aguardando", botões "Iniciar intervalo"/"Iniciar foco", alarme em todos os blocos, fallback visual e reload em espera).
+- `npm run build`: TypeScript + Vite concluídos sem erros; `public/alarm_sound.mp3` copiado para `dist/alarm_sound.mp3`.
+- `openspec validate --all --strict --no-interactive`: changes `cronograma` e `multiplos-cronogramas` aprovados (2 passed, 0 failed; 4 INFO esperados sobre specs principais ausentes até o arquivamento).

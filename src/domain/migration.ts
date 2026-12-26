@@ -186,6 +186,7 @@ export function migrateV1Snapshot(
     blocks,
     breakSeconds: preset.breakMinutes * 60,
     phase: currentPhase,
+    pendingPhase: null,
     blockIndex,
     phaseStartedAt: snapshot.phaseStartedAt,
     focusSeconds: snapshot.focusSeconds,

@@ -41,9 +41,12 @@ import {
   finishSessionManually,
   focusBlockProgress,
   freezeSession,
+  getPendingPhase,
   getPhaseProgress,
   getRemainingSeconds,
+  isWaitingForNextBlock,
   resumeSession,
+  startPendingPhase,
 } from '../domain/timer';
 import {
   DAY_OF_WEEK_LABELS,
@@ -54,6 +57,7 @@ import {
 import {
   DEFAULT_TIMER_PRESET,
   type Cronograma,
+  type SessionSnapshot,
   type SessionStatus,
   type TimerPreset,
 } from '../domain/types';
@@ -90,6 +94,10 @@ const ALARM_UNAVAILABLE_TRANSITION =
   'O alarme sonoro não pôde ser tocado. A mudança de fase foi indicada na tela.';
 const ALARM_UNAVAILABLE_FINISH =
   'O alarme sonoro não pôde ser tocado. A conclusão da sessão foi indicada na tela.';
+const WAITING_INTERVAL_NOTICE =
+  'Foco concluído. Aguardando você iniciar o intervalo.';
+const WAITING_FOCUS_NOTICE =
+  'Intervalo concluído. Aguardando você iniciar o foco.';
 
 export function EstudarScreen() {
   const { selectedCronograma } = useAppStore();
@@ -140,9 +148,28 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
   const finishedRef = useRef<string | null>(null);
   const transitionKeyRef = useRef<string | null>(null);
 
+  const triggerAlarm = (fallback: string) => {
+    const sounded = playAlarm(() => setAlarmNotice(fallback));
+    if (!sounded) setAlarmNotice(fallback);
+  };
+
+  const markBlockEnded = (snapshot: SessionSnapshot, fallback: string) => {
+    const pending = getPendingPhase(snapshot);
+    if (pending === null) return;
+    const key = `${snapshot.id}:${snapshot.blockIndex}:${pending}:${snapshot.phaseStartedAt}`;
+    if (transitionKeyRef.current === key) return;
+    transitionKeyRef.current = key;
+    triggerAlarm(fallback);
+    setPhaseNotice(
+      pending === 'intervalo' ? WAITING_INTERVAL_NOTICE : WAITING_FOCUS_NOTICE,
+    );
+  };
+
   // Motor do timer: recalcula o estado a partir de timestamps a cada 250 ms.
+  // Na espera pelo próximo bloco a contagem fica parada até a ação do usuário.
   useEffect(() => {
     if (!activeSession || activeSession.frozenAt !== null) return;
+    if (isWaitingForNextBlock(activeSession)) return;
 
     const tick = () => {
       const currentTime = Date.now();
@@ -153,8 +180,7 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
         if (finishedRef.current === activeSession.id) return;
         finishedRef.current = activeSession.id;
         if (advanced.transitions > 0) {
-          const sounded = playAlarm();
-          if (!sounded) setAlarmNotice(ALARM_UNAVAILABLE_FINISH);
+          triggerAlarm(ALARM_UNAVAILABLE_FINISH);
         }
         setLastResult({
           status: 'concluida',
@@ -171,20 +197,7 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
       }
 
       if (advanced.transitions > 0) {
-        const key = `${activeSession.id}:${advanced.snapshot.blockIndex}:${advanced.snapshot.phase}:${advanced.snapshot.phaseStartedAt}`;
-        if (transitionKeyRef.current !== key) {
-          transitionKeyRef.current = key;
-          const sounded = playAlarm();
-          if (!sounded) setAlarmNotice(ALARM_UNAVAILABLE_TRANSITION);
-          const phase = currentPhase(advanced.snapshot);
-          setPhaseNotice(
-            phase === 'intervalo'
-              ? 'Foco concluído. Agora é hora do intervalo.'
-              : phase === 'foco'
-                ? 'Intervalo concluído. Hora de focar!'
-                : 'Sessão concluída.',
-          );
-        }
+        markBlockEnded(advanced.snapshot, ALARM_UNAVAILABLE_TRANSITION);
         dispatch({
           type: 'session/advance',
           snapshot: advanced.snapshot,
@@ -227,6 +240,16 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
       now: startedAt,
       updatePresets,
     });
+  };
+
+  const handleStartNext = () => {
+    if (!activeSession || !isWaitingForNextBlock(activeSession)) return;
+    const currentTime = Date.now();
+    const started = startPendingPhase(activeSession, currentTime);
+    if (started === activeSession) return;
+    setNow(currentTime);
+    setPhaseNotice(null);
+    dispatch({ type: 'session/start-next', snapshot: started });
   };
 
   const toggleDiscipline = (id: string, checked: boolean) => {
@@ -371,6 +394,7 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
 
   const handleEmergencyToggle = () => {
     if (!activeSession) return;
+    if (isWaitingForNextBlock(activeSession)) return;
     const currentTime = Date.now();
     setNow(currentTime);
 
@@ -379,8 +403,9 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
       if (frozen.completed) {
         if (finishedRef.current === activeSession.id) return;
         finishedRef.current = activeSession.id;
-        const sounded = playAlarm();
-        if (!sounded) setAlarmNotice(ALARM_UNAVAILABLE_FINISH);
+        if (frozen.transitions > 0) {
+          triggerAlarm(ALARM_UNAVAILABLE_FINISH);
+        }
         setLastResult({
           status: 'concluida',
           focusSeconds: frozen.snapshot.focusSeconds,
@@ -393,9 +418,15 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
         });
         return;
       }
-      if (frozen.transitions > 0) {
-        const sounded = playAlarm();
-        if (!sounded) setAlarmNotice(ALARM_UNAVAILABLE_TRANSITION);
+      if (isWaitingForNextBlock(frozen.snapshot)) {
+        markBlockEnded(frozen.snapshot, ALARM_UNAVAILABLE_TRANSITION);
+        dispatch({
+          type: 'session/advance',
+          snapshot: frozen.snapshot,
+          records: frozen.completedRecords,
+          completed: false,
+        });
+        return;
       }
       dispatch({
         type: 'session/advance',
@@ -457,6 +488,7 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
           frozen={frozen}
           phaseNotice={phaseNotice}
           onEmergencyToggle={handleEmergencyToggle}
+          onStartNext={handleStartNext}
           onFinish={handleFinish}
         />
       ) : cronograma.disciplines.length === 0 ? (
@@ -852,13 +884,18 @@ function EstudarContent({ cronograma }: { cronograma: Cronograma }) {
                   </>
                 )}
                 <p>
-                  O timer alterna automaticamente entre foco e intervalo, com alarme ao final
-                  de cada bloco, e encerra ao concluir o último foco.
+                  O alarme toca ao final de cada bloco (foco ou intervalo, inclusive no
+                  último foco). Após cada bloco, exceto o último foco, a contagem fica
+                  aguardando você tocar em &ldquo;Iniciar intervalo&rdquo; ou
+                  &ldquo;Iniciar foco&rdquo; para começar o próximo bloco. O último foco
+                  encerra a sessão automaticamente.
                 </p>
                 <p>
                   A pausa de emergência congela o timer sem contar esse período como tempo
-                  estudado. Ao encerrar manualmente, a sessão é registrada como interrompida
-                  com o foco parcial do bloco em curso.
+                  estudado e fica indisponível enquanto a sessão aguarda o próximo bloco.
+                  Ao encerrar manualmente, a sessão é registrada como interrompida com o
+                  foco parcial do bloco em curso, sem contar tempo do bloco ainda não
+                  iniciado.
                 </p>
               </div>
             </Card>
@@ -874,12 +911,14 @@ function ActiveSessionView({
   frozen,
   phaseNotice,
   onEmergencyToggle,
+  onStartNext,
   onFinish,
 }: {
   now: number;
   frozen: boolean;
   phaseNotice: string | null;
   onEmergencyToggle: () => void;
+  onStartNext: () => void;
   onFinish: () => void;
 }) {
   const { state } = useAppStore();
@@ -887,8 +926,19 @@ function ActiveSessionView({
   if (!activeSession) return null;
 
   const displayBlock = currentDisplayBlock(activeSession);
+  const pendingPhase = getPendingPhase(activeSession);
+  const pending = pendingPhase !== null;
   const phase = currentPhase(activeSession);
-  const phaseLabel = phase === 'intervalo' ? 'Intervalo' : 'Foco';
+  const activePhase = phase ?? pendingPhase ?? activeSession.phase;
+  const phaseLabel = activePhase === 'intervalo' ? 'Intervalo' : 'Foco';
+  const badgeLabel = frozen ? 'Congelado' : pending ? 'Aguardando' : phaseLabel;
+  const badgeTone = frozen
+    ? 'warning'
+    : pending
+      ? 'warning'
+      : phase === 'intervalo'
+        ? 'success'
+        : 'info';
   const remaining = getRemainingSeconds(activeSession, now);
   const progress = getPhaseProgress(activeSession, now);
   const block = focusBlockProgress(activeSession);
@@ -896,6 +946,15 @@ function ActiveSessionView({
   const countdown = formatCountdown(remaining);
   const phaseSeconds = currentPhaseSeconds(activeSession);
   const pauseCount = Math.max(0, activeSession.blocks.length - 1);
+  const countdownLabel = pending
+    ? pendingPhase === 'intervalo'
+      ? 'Intervalo aguardando início'
+      : 'Próximo foco aguardando início'
+    : phase === 'intervalo'
+      ? 'Tempo restante do intervalo'
+      : 'Tempo restante de foco';
+  const startNextLabel =
+    pendingPhase === 'intervalo' ? 'Iniciar intervalo' : 'Iniciar foco';
 
   return (
     <div className="space-y-6">
@@ -932,11 +991,7 @@ function ActiveSessionView({
         >
           <CardHeader
             title="Sessão em andamento"
-            actions={
-              <Badge tone={frozen ? 'warning' : phase === 'intervalo' ? 'success' : 'info'}>
-                {frozen ? 'Congelado' : phaseLabel}
-              </Badge>
-            }
+            actions={<Badge tone={badgeTone}>{badgeLabel}</Badge>}
           />
           <div className="space-y-6 p-6">
             <div>
@@ -955,13 +1010,17 @@ function ActiveSessionView({
                   ) : null}
                 </>
               ) : null}
+              {pending ? (
+                <p className="mt-1 text-sm font-medium text-warning-800 dark:text-warning-400">
+                  Próximo bloco: {pendingPhase === 'intervalo' ? 'intervalo' : 'foco'} de{' '}
+                  {formatDuration(phaseSeconds)}
+                </p>
+              ) : null}
             </div>
 
             <div className="flex flex-col items-start gap-2">
               <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                {phase === 'intervalo'
-                  ? 'Tempo restante do intervalo'
-                  : 'Tempo restante de foco'}
+                {countdownLabel}
               </p>
               <p
                 data-testid="timer-countdown"
@@ -988,31 +1047,42 @@ function ActiveSessionView({
                 value={Math.min(progress.elapsedSeconds, progress.totalSeconds)}
                 max={Math.max(1, progress.totalSeconds)}
                 label={`Progresso do bloco de ${phaseLabel.toLocaleLowerCase('pt-BR')}`}
-                tone={phase === 'intervalo' ? 'success' : 'brand'}
+                tone={activePhase === 'intervalo' ? 'success' : 'brand'}
               />
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Fase atual: {phaseLabel}. Duração desta fase: {formatDuration(phaseSeconds)}.
+                {pending
+                  ? `Aguardando início do ${
+                      pendingPhase === 'intervalo' ? 'intervalo' : 'próximo foco'
+                    }. Duração: ${formatDuration(phaseSeconds)}.`
+                  : `Fase atual: ${phaseLabel}. Duração desta fase: ${formatDuration(phaseSeconds)}.`}
               </p>
             </div>
 
             <div className="flex flex-wrap gap-2.5">
-              <Button
-                variant="warning"
-                onClick={onEmergencyToggle}
-                aria-pressed={frozen}
-              >
-                {frozen ? (
-                  <>
-                    <ArrowPathIcon className="size-4" />
-                    Retomar
-                  </>
-                ) : (
-                  <>
-                    <ExclamationTriangleIcon className="size-4" />
-                    Pausa de emergência
-                  </>
-                )}
-              </Button>
+              {pending ? (
+                <Button onClick={onStartNext}>
+                  <PlayIcon className="size-4" />
+                  {startNextLabel}
+                </Button>
+              ) : (
+                <Button
+                  variant="warning"
+                  onClick={onEmergencyToggle}
+                  aria-pressed={frozen}
+                >
+                  {frozen ? (
+                    <>
+                      <ArrowPathIcon className="size-4" />
+                      Retomar
+                    </>
+                  ) : (
+                    <>
+                      <ExclamationTriangleIcon className="size-4" />
+                      Pausa de emergência
+                    </>
+                  )}
+                </Button>
+              )}
               <Button variant="danger" onClick={onFinish}>
                 <StopIcon className="size-4" />
                 Encerrar sessão
@@ -1068,7 +1138,9 @@ function ActiveSessionView({
           <p className="border-t border-gray-200 px-5 py-4 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
             {frozen
               ? 'Retome o timer para continuar do mesmo ponto. Você também pode encerrar a sessão enquanto ela estiver congelada.'
-              : 'Se a aba ficar em segundo plano, o tempo é recalculado automaticamente ao retornar.'}
+              : pending
+                ? `A contagem do próximo bloco só começa depois que você tocar em "${startNextLabel}". Você também pode encerrar a sessão enquanto aguarda.`
+                : 'Se a aba ficar em segundo plano, o tempo é recalculado automaticamente ao retornar.'}
           </p>
         </Card>
       </div>

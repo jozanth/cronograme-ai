@@ -112,8 +112,14 @@ export interface SessionSnapshot {
   blocks: SessionBlockPlan[];
   /** Duração em segundos de cada intervalo entre blocos. */
   breakSeconds: number;
-  /** Fase em curso. */
+  /** Fase em curso ou próxima fase (quando `pendingPhase` está preenchido). */
   phase: SessionPhaseKind;
+  /**
+   * Próxima fase aguardando início manual pelo usuário, ou null quando a fase
+   * em `phase` está em andamento (ou a sessão terminou). Ausente em snapshots
+   * antigos equivale a null.
+   */
+  pendingPhase: SessionPhaseKind | null;
   /** Índice do bloco atual (em foco) ou do bloco recém-concluído (em intervalo). */
   blockIndex: number;
   /** Instante (epoch ms) de início da fase em curso. */

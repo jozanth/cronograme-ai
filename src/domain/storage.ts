@@ -403,6 +403,11 @@ function readStateFromDb(db: Database): AppState {
     }
     parsed.cronogramaId = activeRow.cronograma_id;
     parsed.cronogramaName = activeRow.cronograma_name;
+    // Compatibilidade com snapshots v2 antigos sem o campo de espera.
+    parsed.pendingPhase =
+      parsed.pendingPhase === 'foco' || parsed.pendingPhase === 'intervalo'
+        ? parsed.pendingPhase
+        : null;
     activeSession = parsed;
   }
 

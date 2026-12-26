@@ -138,6 +138,7 @@ describe('cronogramas no estado', () => {
         blocks: [],
         breakSeconds: 300,
         phase: 'foco',
+        pendingPhase: null,
         blockIndex: 0,
         phaseStartedAt: 1,
         focusSeconds: 0,

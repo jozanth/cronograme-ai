@@ -11,11 +11,14 @@ import {
   finishSessionManually,
   focusBlockProgress,
   freezeSession,
+  getPendingPhase,
   getPhaseProgress,
   getRemainingSeconds,
+  isWaitingForNextBlock,
   phaseSequence,
   recoverInterruptedSession,
   resumeSession,
+  startPendingPhase,
 } from './timer';
 import type { SessionBlockPlan, TimerPreset } from './types';
 
@@ -86,6 +89,7 @@ describe('sequência de fases e snapshot inicial', () => {
       preset,
       breakSeconds: 60,
       phase: 'foco',
+      pendingPhase: null,
       blockIndex: 0,
       phaseStartedAt: NOW,
       focusSeconds: 0,
@@ -100,8 +104,9 @@ describe('sequência de fases e snapshot inicial', () => {
 });
 
 describe('motor de timer baseado em timestamps', () => {
-  it('conta foco, intervalo e foco e conclui automaticamente no fim do último bloco', () => {
-    const snapshot = snapshotWith(twoBlocks());
+  it('conta foco, intervalo e foco com espera manual e conclui automaticamente no último bloco', () => {
+    const blocks = twoBlocks();
+    const snapshot = snapshotWith(blocks);
 
     const beforeEnd = advanceSession(snapshot, NOW + 119_000);
     expect(beforeEnd.transitions).toBe(0);
@@ -118,12 +123,16 @@ describe('motor de timer baseado em timestamps', () => {
     expect(focusEnd.transitions).toBe(1);
     expect(focusEnd.completed).toBe(false);
     expect(focusEnd.snapshot.phase).toBe('intervalo');
+    expect(focusEnd.snapshot.pendingPhase).toBe('intervalo');
+    expect(getPendingPhase(focusEnd.snapshot)).toBe('intervalo');
+    expect(isWaitingForNextBlock(focusEnd.snapshot)).toBe(true);
+    expect(currentPhase(focusEnd.snapshot)).toBeNull();
     expect(focusEnd.snapshot.blockIndex).toBe(0);
     expect(focusEnd.snapshot.focusSeconds).toBe(120);
     expect(getRemainingSeconds(focusEnd.snapshot, NOW + 120_000)).toBe(60);
     expect(currentPhaseSeconds(focusEnd.snapshot)).toBe(60);
     expect(focusBlockProgress(focusEnd.snapshot)).toEqual({ current: 2, total: 2 });
-    expect(currentDisplayBlock(focusEnd.snapshot)).toEqual(twoBlocks()[1]);
+    expect(currentDisplayBlock(focusEnd.snapshot)).toEqual(blocks[1]);
     expect(displayBlockIndex(focusEnd.snapshot)).toBe(1);
     expect(focusEnd.completedRecords).toEqual([
       {
@@ -142,51 +151,100 @@ describe('motor de timer baseado em timestamps', () => {
       },
     ]);
 
-    const breakEnd = advanceSession(focusEnd.snapshot, NOW + 180_000);
+    // Enquanto aguarda o início manual, o tempo não corre nem gera registros.
+    const waiting = advanceSession(focusEnd.snapshot, NOW + 10_000_000);
+    expect(waiting.transitions).toBe(0);
+    expect(waiting.completed).toBe(false);
+    expect(waiting.completedRecords).toEqual([]);
+    expect(waiting.snapshot.pendingPhase).toBe('intervalo');
+    expect(waiting.snapshot.focusSeconds).toBe(120);
+    expect(getRemainingSeconds(waiting.snapshot, NOW + 10_000_000)).toBe(60);
+    expect(currentPhase(waiting.snapshot)).toBeNull();
+
+    const breakStarted = startPendingPhase(focusEnd.snapshot, NOW + 500_000);
+    expect(breakStarted).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: null,
+      blockIndex: 0,
+      phaseStartedAt: NOW + 500_000,
+      heartbeatAt: NOW + 500_000,
+      focusSeconds: 120,
+    });
+    expect(currentPhase(breakStarted)).toBe('intervalo');
+    expect(getRemainingSeconds(breakStarted, NOW + 500_000)).toBe(60);
+
+    const breakEnd = advanceSession(breakStarted, NOW + 560_000);
     expect(breakEnd.transitions).toBe(1);
     expect(breakEnd.completed).toBe(false);
+    expect(breakEnd.completedRecords).toEqual([]);
     expect(breakEnd.snapshot.phase).toBe('foco');
+    expect(breakEnd.snapshot.pendingPhase).toBe('foco');
     expect(breakEnd.snapshot.blockIndex).toBe(1);
     expect(breakEnd.snapshot.focusSeconds).toBe(120);
-    expect(breakEnd.snapshot.phaseStartedAt).toBe(NOW + 180_000);
-    expect(breakEnd.completedRecords).toEqual([]);
-    expect(currentDisplayBlock(breakEnd.snapshot)).toEqual(twoBlocks()[1]);
+    expect(breakEnd.snapshot.phaseStartedAt).toBe(NOW + 560_000);
+    expect(currentPhase(breakEnd.snapshot)).toBeNull();
+    expect(getRemainingSeconds(breakEnd.snapshot, NOW + 560_000)).toBe(120);
+    expect(currentPhaseSeconds(breakEnd.snapshot)).toBe(120);
+    expect(currentDisplayBlock(breakEnd.snapshot)).toEqual(blocks[1]);
     expect(displayBlockIndex(breakEnd.snapshot)).toBe(1);
     expect(focusBlockProgress(breakEnd.snapshot)).toEqual({ current: 2, total: 2 });
 
-    const finished = advanceSession(snapshot, NOW + 300_000);
+    const focus2Started = startPendingPhase(breakEnd.snapshot, NOW + 700_000);
+    expect(focus2Started).toMatchObject({
+      phase: 'foco',
+      pendingPhase: null,
+      blockIndex: 1,
+      phaseStartedAt: NOW + 700_000,
+      heartbeatAt: NOW + 700_000,
+    });
+    expect(currentPhase(focus2Started)).toBe('foco');
+
+    const finished = advanceSession(focus2Started, NOW + 820_000);
     expect(finished.completed).toBe(true);
-    expect(finished.transitions).toBe(3);
-    expect(finished.completedAt).toBe(NOW + 300_000);
+    expect(finished.transitions).toBe(1);
+    expect(finished.completedAt).toBe(NOW + 820_000);
     expect(finished.snapshot.finished).toBe(true);
+    expect(finished.snapshot.pendingPhase).toBeNull();
     expect(finished.snapshot.focusSeconds).toBe(240);
     expect(currentPhase(finished.snapshot)).toBeNull();
     expect(currentDisplayBlock(finished.snapshot)).toBeNull();
-    expect(getRemainingSeconds(finished.snapshot, NOW + 300_000)).toBe(0);
-    expect(finished.completedRecords.map((record) => record.blockIndex)).toEqual([0, 1]);
-    expect(finished.completedRecords.map((record) => record.id)).toEqual([
-      'record_session-1_0',
-      'record_session-1_1',
-    ]);
-    expect(finished.completedRecords.every((record) => record.status === 'concluida')).toBe(true);
-    expect(finished.completedRecords[1]).toMatchObject({
+    expect(getRemainingSeconds(finished.snapshot, NOW + 820_000)).toBe(0);
+    expect(finished.completedRecords).toHaveLength(1);
+    expect(finished.completedRecords[0]).toMatchObject({
+      id: 'record_session-1_1',
+      blockIndex: 1,
       disciplineId: 'd2',
       disciplineName: 'Física',
-      startedAt: NOW + 180_000,
-      endedAt: NOW + 300_000,
+      startedAt: NOW + 700_000,
+      endedAt: NOW + 820_000,
       focusSeconds: 120,
+      status: 'concluida',
     });
   });
 
-  it('avança várias fases de uma vez ao retomar de uma suspensão longa', () => {
+  it('não avança além do próximo ponto de espera ao retomar de uma suspensão longa', () => {
     const snapshot = snapshotWith(twoBlocks());
     const result = advanceSession(snapshot, NOW + 10_000_000);
-    expect(result.completed).toBe(true);
-    expect(result.completedAt).toBe(NOW + 300_000);
-    expect(result.transitions).toBe(3);
-    expect(result.snapshot.focusSeconds).toBe(240);
-    expect(result.completedRecords).toHaveLength(2);
-    expect(result.completedRecords.map((record) => record.focusSeconds)).toEqual([120, 120]);
+    expect(result.completed).toBe(false);
+    expect(result.completedAt).toBeNull();
+    expect(result.transitions).toBe(1);
+    expect(result.snapshot.pendingPhase).toBe('intervalo');
+    expect(result.snapshot.focusSeconds).toBe(120);
+    expect(result.completedRecords).toHaveLength(1);
+    expect(result.completedRecords[0]).toMatchObject({
+      blockIndex: 0,
+      focusSeconds: 120,
+      endedAt: NOW + 120_000,
+    });
+
+    const intervalStarted = startPendingPhase(result.snapshot, NOW + 120_000);
+    const breakResult = advanceSession(intervalStarted, NOW + 10_000_000);
+    expect(breakResult.completed).toBe(false);
+    expect(breakResult.transitions).toBe(1);
+    expect(breakResult.completedRecords).toEqual([]);
+    expect(breakResult.snapshot.pendingPhase).toBe('foco');
+    expect(breakResult.snapshot.blockIndex).toBe(1);
+    expect(breakResult.snapshot.focusSeconds).toBe(120);
   });
 
   it('aceita blocos com durações variáveis e intervalo próprio', () => {
@@ -199,17 +257,41 @@ describe('motor de timer baseado em timestamps', () => {
     expect(firstEnd.transitions).toBe(1);
     expect(firstEnd.completed).toBe(false);
     expect(firstEnd.snapshot.phase).toBe('intervalo');
+    expect(firstEnd.snapshot.pendingPhase).toBe('intervalo');
     expect(getRemainingSeconds(firstEnd.snapshot, NOW + 3_600_000)).toBe(300);
     expect(currentPhaseSeconds(firstEnd.snapshot)).toBe(300);
     expect(firstEnd.completedRecords).toHaveLength(1);
     expect(firstEnd.completedRecords[0].focusSeconds).toBe(3600);
 
-    const finished = advanceSession(snapshot, NOW + 3_600_000 + 300_000 + 1_800_000);
+    const breakStarted = startPendingPhase(firstEnd.snapshot, NOW + 3_600_000);
+    const breakEnd = advanceSession(breakStarted, NOW + 3_900_000);
+    expect(breakEnd.transitions).toBe(1);
+    expect(breakEnd.completed).toBe(false);
+    expect(breakEnd.completedRecords).toEqual([]);
+    expect(breakEnd.snapshot.phase).toBe('foco');
+    expect(breakEnd.snapshot.pendingPhase).toBe('foco');
+    expect(breakEnd.snapshot.blockIndex).toBe(1);
+    expect(getRemainingSeconds(breakEnd.snapshot, NOW + 3_900_000)).toBe(1800);
+    expect(currentPhaseSeconds(breakEnd.snapshot)).toBe(1800);
+
+    const secondFocus = startPendingPhase(breakEnd.snapshot, NOW + 3_900_000);
+    const finished = advanceSession(secondFocus, NOW + 5_700_000);
     expect(finished.completed).toBe(true);
     expect(finished.completedAt).toBe(NOW + 5_700_000);
     expect(finished.snapshot.focusSeconds).toBe(5400);
-    expect(finished.completedRecords.map((record) => record.focusSeconds)).toEqual([3600, 1800]);
-    expect(finished.completedRecords[1].disciplineId).toBe('d2');
+    expect(finished.completedRecords).toHaveLength(1);
+    expect(finished.completedRecords[0].focusSeconds).toBe(1800);
+    expect(finished.completedRecords[0].disciplineId).toBe('d2');
+    expect([...firstEnd.completedRecords, ...finished.completedRecords].map((record) => record.focusSeconds)).toEqual([
+      3600, 1800,
+    ]);
+  });
+
+  it('inicia o próximo bloco manualmente apenas quando há espera pendente', () => {
+    const snapshot = snapshotWith(twoBlocks());
+    expect(startPendingPhase(snapshot, NOW + 5_000)).toBe(snapshot);
+    expect(getPendingPhase(snapshot)).toBeNull();
+    expect(isWaitingForNextBlock(snapshot)).toBe(false);
   });
 
   it('aceita sessão com um único bloco de foco', () => {
@@ -246,13 +328,25 @@ describe('motor de timer baseado em timestamps', () => {
     expect(currentDisplayBlock(atSecondBreak)).toEqual(three[2]);
   });
 
-  it('calcula o tempo líquido parcial e total excluindo intervalos', () => {
+  it('calcula o tempo líquido parcial e total excluindo intervalos, espera e tempo não iniciado', () => {
     const snapshot = snapshotWith(twoBlocks());
     expect(calculateFocusSeconds(snapshot, NOW + 59_999)).toBe(59);
     expect(calculateFocusSeconds(snapshot, NOW + 120_000)).toBe(120);
     expect(calculateFocusSeconds(snapshot, NOW + 170_000)).toBe(120);
-    expect(calculateFocusSeconds(snapshot, NOW + 200_000)).toBe(140);
-    expect(calculateFocusSeconds(snapshot, NOW + 400_000)).toBe(240);
+    expect(calculateFocusSeconds(snapshot, NOW + 10_000_000)).toBe(120);
+
+    const breakStarted = startPendingPhase(
+      advanceSession(snapshot, NOW + 120_000).snapshot,
+      NOW + 120_000,
+    );
+    expect(calculateFocusSeconds(breakStarted, NOW + 170_000)).toBe(120);
+    const breakEnd = advanceSession(breakStarted, NOW + 180_000).snapshot;
+    expect(breakEnd.pendingPhase).toBe('foco');
+    expect(calculateFocusSeconds(breakEnd, NOW + 400_000)).toBe(120);
+
+    const focusStarted = startPendingPhase(breakEnd, NOW + 180_000);
+    expect(calculateFocusSeconds(focusStarted, NOW + 200_000)).toBe(140);
+    expect(calculateFocusSeconds(focusStarted, NOW + 300_000)).toBe(240);
   });
 });
 
@@ -288,21 +382,47 @@ describe('pausa de emergência (congelar e retomar)', () => {
     expect(atBoundary.completedRecords[0].focusSeconds).toBe(120);
   });
 
+  it('não congela enquanto aguarda o início do próximo bloco', () => {
+    const snapshot = snapshotWith(twoBlocks());
+    const atBreakEnd = advanceSession(snapshot, NOW + 120_000).snapshot;
+    const frozen = freezeSession(atBreakEnd, NOW + 130_000);
+    expect(frozen.transitions).toBe(0);
+    expect(frozen.completed).toBe(false);
+    expect(frozen.completedRecords).toEqual([]);
+    expect(frozen.snapshot).toBe(atBreakEnd);
+    expect(frozen.snapshot.pendingPhase).toBe('intervalo');
+    expect(frozen.snapshot.frozenAt).toBeNull();
+  });
+
   it('congela durante intervalo e não congela duas vezes', () => {
     const snapshot = snapshotWith(twoBlocks());
-    const frozenAtBreak = freezeSession(snapshot, NOW + 130_000);
-    expect(frozenAtBreak.transitions).toBe(1);
+    const atBreakEnd = advanceSession(snapshot, NOW + 120_000).snapshot;
+    const breakStarted = startPendingPhase(atBreakEnd, NOW + 120_000);
+    const frozenAtBreak = freezeSession(breakStarted, NOW + 130_000);
+    expect(frozenAtBreak.transitions).toBe(0);
+    expect(frozenAtBreak.completed).toBe(false);
+    expect(frozenAtBreak.completedRecords).toEqual([]);
     expect(frozenAtBreak.snapshot.phase).toBe('intervalo');
+    expect(frozenAtBreak.snapshot.pendingPhase).toBeNull();
     expect(frozenAtBreak.snapshot.blockIndex).toBe(0);
     expect(frozenAtBreak.snapshot.focusSeconds).toBe(120);
     expect(frozenAtBreak.snapshot.frozenAt).toBe(NOW + 130_000);
-    expect(frozenAtBreak.completedRecords).toHaveLength(1);
     expect(getRemainingSeconds(frozenAtBreak.snapshot, NOW + 500_000)).toBe(50);
 
     const again = freezeSession(frozenAtBreak.snapshot, NOW + 200_000);
     expect(again.snapshot.frozenAt).toBe(NOW + 130_000);
     expect(again.transitions).toBe(0);
     expect(again.completedRecords).toEqual([]);
+
+    const resumed = resumeSession(frozenAtBreak.snapshot, NOW + 210_000);
+    expect(resumed.phaseStartedAt).toBe(NOW + 200_000);
+    expect(getRemainingSeconds(resumed, NOW + 210_000)).toBe(50);
+    const breakEnd = advanceSession(resumed, NOW + 260_000);
+    expect(breakEnd.transitions).toBe(1);
+    expect(breakEnd.completed).toBe(false);
+    expect(breakEnd.completedRecords).toEqual([]);
+    expect(breakEnd.snapshot.pendingPhase).toBe('foco');
+    expect(breakEnd.snapshot.blockIndex).toBe(1);
   });
 
   it('não congela quando o último bloco acabou de terminar', () => {
@@ -387,17 +507,28 @@ describe('encerramento manual', () => {
       plan('d2', 'Física', 60),
       plan('d3', 'Química', 60),
     ]);
-    const result = finishSessionManually(snapshot, NOW + 150_000);
+    const firstFocusEnd = advanceSession(snapshot, NOW + 60_000);
+    expect(firstFocusEnd.snapshot.pendingPhase).toBe('intervalo');
+    const breakStarted = startPendingPhase(firstFocusEnd.snapshot, NOW + 60_000);
+    const breakEnd = advanceSession(breakStarted, NOW + 120_000);
+    expect(breakEnd.snapshot.pendingPhase).toBe('foco');
+    const secondFocus = startPendingPhase(breakEnd.snapshot, NOW + 120_000);
+
+    const result = finishSessionManually(secondFocus, NOW + 150_000);
     expect(result.completed).toBe(false);
     expect(result.focusSeconds).toBe(90);
-    expect(result.records.map((record) => record.blockIndex)).toEqual([0, 1]);
-    expect(result.records.map((record) => record.status)).toEqual(['concluida', 'interrompida']);
-    expect(result.records.map((record) => record.focusSeconds)).toEqual([60, 30]);
-    expect(result.records[1]).toMatchObject({
+    // O bloco já concluído foi registrado na transição; o encerramento gera só o bloco em curso.
+    expect(result.records.map((record) => record.blockIndex)).toEqual([1]);
+    expect(result.records[0]).toMatchObject({
+      status: 'interrompida',
+      focusSeconds: 30,
       disciplineId: 'd2',
       startedAt: NOW + 120_000,
       endedAt: NOW + 150_000,
     });
+    const allRecords = [...firstFocusEnd.completedRecords, ...result.records];
+    expect(allRecords.map((record) => record.status)).toEqual(['concluida', 'interrompida']);
+    expect(allRecords.map((record) => record.focusSeconds)).toEqual([60, 30]);
   });
 
   it('interrompe com foco zero ao encerrar exatamente no início do segundo bloco', () => {
@@ -405,13 +536,61 @@ describe('encerramento manual', () => {
       plan('d1', 'Matemática', 60),
       plan('d2', 'Física', 60),
     ]);
-    const result = finishSessionManually(snapshot, NOW + 120_000);
+    const firstFocusEnd = advanceSession(snapshot, NOW + 60_000);
+    const breakStarted = startPendingPhase(firstFocusEnd.snapshot, NOW + 60_000);
+    const breakEnd = advanceSession(breakStarted, NOW + 120_000);
+    const secondFocus = startPendingPhase(breakEnd.snapshot, NOW + 120_000);
+
+    const result = finishSessionManually(secondFocus, NOW + 120_000);
     expect(result.completed).toBe(false);
     expect(result.focusSeconds).toBe(60);
-    expect(result.records.map((record) => record.blockIndex)).toEqual([0, 1]);
-    expect(result.records[0].status).toBe('concluida');
-    expect(result.records[1].status).toBe('interrompida');
-    expect(result.records[1].focusSeconds).toBe(0);
+    expect(result.records).toHaveLength(1);
+    expect(result.records[0]).toMatchObject({
+      blockIndex: 1,
+      status: 'interrompida',
+      focusSeconds: 0,
+      startedAt: NOW + 120_000,
+      endedAt: NOW + 120_000,
+    });
+    expect(firstFocusEnd.completedRecords[0].status).toBe('concluida');
+  });
+
+  it('não cria registro ao encerrar enquanto aguarda o início do próximo bloco', () => {
+    const snapshot = snapshotWith(twoBlocks());
+    const atBreakStart = advanceSession(snapshot, NOW + 120_000).snapshot;
+    expect(atBreakStart.pendingPhase).toBe('intervalo');
+
+    const result = finishSessionManually(atBreakStart, NOW + 500_000);
+    expect(result.completed).toBe(false);
+    expect(result.transitions).toBe(0);
+    expect(result.focusSeconds).toBe(120);
+    expect(result.records).toEqual([]);
+    expect(result.snapshot.pendingPhase).toBe('intervalo');
+    expect(result.snapshot.heartbeatAt).toBe(NOW + 500_000);
+  });
+
+  it('conclui automaticamente quando o último bloco já terminou', () => {
+    const snapshot = snapshotWith([
+      plan('d1', 'Matemática', 60),
+      plan('d2', 'Física', 60),
+    ]);
+    const firstFocusEnd = advanceSession(snapshot, NOW + 60_000);
+    const breakStarted = startPendingPhase(firstFocusEnd.snapshot, NOW + 60_000);
+    const breakEnd = advanceSession(breakStarted, NOW + 120_000);
+    const secondFocus = startPendingPhase(breakEnd.snapshot, NOW + 120_000);
+
+    const result = finishSessionManually(secondFocus, NOW + 300_000);
+    expect(result.completed).toBe(true);
+    expect(result.completedAt).toBe(NOW + 180_000);
+    expect(result.focusSeconds).toBe(120);
+    expect(result.records).toHaveLength(1);
+    expect(result.records[0]).toMatchObject({
+      blockIndex: 1,
+      status: 'concluida',
+      focusSeconds: 60,
+      endedAt: NOW + 180_000,
+    });
+    expect(firstFocusEnd.completedRecords).toHaveLength(1);
   });
 
   it('não contabiliza tempo congelado ao encerrar durante a pausa de emergência', () => {
@@ -427,19 +606,6 @@ describe('encerramento manual', () => {
       status: 'interrompida',
     });
     expect(result.snapshot.heartbeatAt).toBe(NOW + 200_000);
-  });
-
-  it('conclui automaticamente quando o último bloco já terminou', () => {
-    const snapshot = snapshotWith([
-      plan('d1', 'Matemática', 60),
-      plan('d2', 'Física', 60),
-    ]);
-    const result = finishSessionManually(snapshot, NOW + 300_000);
-    expect(result.completed).toBe(true);
-    expect(result.completedAt).toBe(NOW + 180_000);
-    expect(result.focusSeconds).toBe(120);
-    expect(result.records).toHaveLength(2);
-    expect(result.records.every((record) => record.status === 'concluida')).toBe(true);
   });
 
   it('atribui sesão que atravessa a meia-noite ao dia local de início', () => {
@@ -463,24 +629,46 @@ describe('recuperação de sessão ativa', () => {
       [plan('d1', 'Matemática', 60), plan('d2', 'Física', 60)],
       { breakSeconds: 30 },
     );
-    const withHeartbeat = { ...snapshot, heartbeatAt: NOW + 105_000 };
+    const firstFocusEnd = advanceSession(snapshot, NOW + 60_000);
+    const breakStarted = startPendingPhase(firstFocusEnd.snapshot, NOW + 60_000);
+    const breakEnd = advanceSession(breakStarted, NOW + 90_000);
+    const secondFocus = startPendingPhase(breakEnd.snapshot, NOW + 90_000);
+    const withHeartbeat = { ...secondFocus, heartbeatAt: NOW + 105_000 };
+
     const result = recoverInterruptedSession(withHeartbeat);
     expect(result.completed).toBe(false);
     expect(result.focusSeconds).toBe(75);
     expect(result.snapshot.heartbeatAt).toBe(NOW + 105_000);
-    expect(result.records.map((record) => record.blockIndex)).toEqual([0, 1]);
-    expect(result.records.map((record) => record.status)).toEqual(['concluida', 'interrompida']);
-    expect(result.records.map((record) => record.focusSeconds)).toEqual([60, 15]);
-    expect(result.records[1]).toMatchObject({
+    expect(result.records).toHaveLength(1);
+    expect(result.records[0]).toMatchObject({
+      blockIndex: 1,
+      status: 'interrompida',
+      focusSeconds: 15,
       disciplineId: 'd2',
       startedAt: NOW + 90_000,
       endedAt: NOW + 105_000,
     });
-    expect(result.records[0]).toMatchObject({
-      disciplineId: 'd1',
-      startedAt: NOW,
+    const previousRecord = firstFocusEnd.completedRecords[0];
+    expect(previousRecord).toMatchObject({
+      blockIndex: 0,
+      status: 'concluida',
+      focusSeconds: 60,
       endedAt: NOW + 60_000,
     });
+  });
+
+  it('finaliza durante a espera sem registrar o bloco ainda não iniciado', () => {
+    const snapshot = snapshotWith(twoBlocks());
+    const waiting = advanceSession(snapshot, NOW + 120_000).snapshot;
+    expect(waiting.pendingPhase).toBe('intervalo');
+    const withHeartbeat = { ...waiting, heartbeatAt: NOW + 500_000 };
+
+    const result = recoverInterruptedSession(withHeartbeat);
+    expect(result.completed).toBe(false);
+    expect(result.focusSeconds).toBe(120);
+    expect(result.records).toEqual([]);
+    expect(result.snapshot.pendingPhase).toBe('intervalo');
+    expect(result.snapshot.heartbeatAt).toBe(NOW + 500_000);
   });
 
   it('finaliza como interrompida durante o primeiro bloco de foco', () => {
@@ -504,11 +692,13 @@ describe('recuperação de sessão ativa', () => {
       [plan('d1', 'Matemática', 60), plan('d2', 'Física', 60)],
       { breakSeconds: 60 },
     );
-    const result = recoverInterruptedSession({ ...snapshot, heartbeatAt: NOW + 75_000 });
+    const firstFocusEnd = advanceSession(snapshot, NOW + 60_000);
+    const breakStarted = startPendingPhase(firstFocusEnd.snapshot, NOW + 60_000);
+    const result = recoverInterruptedSession({ ...breakStarted, heartbeatAt: NOW + 75_000 });
     expect(result.completed).toBe(false);
     expect(result.focusSeconds).toBe(60);
-    expect(result.records).toHaveLength(1);
-    expect(result.records[0]).toMatchObject({
+    expect(result.records).toEqual([]);
+    expect(firstFocusEnd.completedRecords[0]).toMatchObject({
       blockIndex: 0,
       status: 'concluida',
       focusSeconds: 60,

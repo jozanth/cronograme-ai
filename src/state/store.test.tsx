@@ -7,7 +7,11 @@ import {
 } from '../domain/storage';
 import { combinedDayTotal } from '../domain/records';
 import { localDate } from '../domain/time';
-import { advanceSession, createSessionSnapshot } from '../domain/timer';
+import {
+  advanceSession,
+  createSessionSnapshot,
+  startPendingPhase,
+} from '../domain/timer';
 import { makeRecord } from '../test/fixtures';
 import {
   DEFAULT_TIMER_PRESET,
@@ -332,6 +336,45 @@ describe('store central v2 e persistência', () => {
     expect(loadState().state.cronogramas[0].sessions).toHaveLength(1);
   });
 
+  it('recupera sessão ativa em espera sem contar o bloco não iniciado nem duplicar registros', () => {
+    const now = 1_000_000;
+    const base = makeCronograma('c1', 'Faculdade', {
+      disciplines: [makeDiscipline('d1', 'Matemática')],
+    });
+    const snapshot = sessionSnapshot(
+      base,
+      [
+        { id: 'd1', name: 'Matemática' },
+        { id: 'd1', name: 'Matemática' },
+      ],
+      now,
+      'sess-wait',
+      { focusSeconds: 1500 },
+    );
+    const atWait = advanceSession(snapshot, now + 1500 * 1000);
+    expect(atWait.completed).toBe(false);
+    expect(atWait.snapshot.pendingPhase).toBe('intervalo');
+    expect(atWait.completedRecords).toHaveLength(1);
+
+    saveState({
+      ...stateWith({ ...base, sessions: atWait.completedRecords }),
+      activeSession: { ...atWait.snapshot, heartbeatAt: now + 10_000 * 1000 },
+    });
+
+    renderStore();
+    expect(screen.getByTestId('active')).toHaveTextContent('nenhuma');
+    expect(screen.getByTestId('all-records')).toHaveTextContent('1');
+    const persisted = loadState().state;
+    expect(persisted.activeSession).toBeNull();
+    expect(persisted.cronogramas[0].sessions).toHaveLength(1);
+    expect(persisted.cronogramas[0].sessions[0]).toMatchObject({
+      sessionId: 'sess-wait',
+      blockIndex: 0,
+      status: 'concluida',
+      focusSeconds: 1500,
+    });
+  });
+
   it('descarta snapshot ativo órfão com aviso e sem criar registro', () => {
     const now = 2_000_000;
     const snapshot = sessionSnapshot(
@@ -501,6 +544,7 @@ describe('ações de sessão no store', () => {
 
     const firstAdvance = advanceSession(snapshot, now + 1500 * 1000);
     expect(firstAdvance.completed).toBe(false);
+    expect(firstAdvance.snapshot.pendingPhase).toBe('intervalo');
     expect(firstAdvance.completedRecords).toHaveLength(1);
     act(() => {
       const store = getStore();
@@ -515,12 +559,65 @@ describe('ações de sessão no store', () => {
     });
 
     let state = loadState().state;
-    expect(state.activeSession?.phase).toBe('intervalo');
+    expect(state.activeSession).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: 'intervalo',
+      blockIndex: 0,
+    });
     expect(state.cronogramas.find((item) => item.id === 'c1')?.sessions).toHaveLength(1);
 
-    const finalAdvance = advanceSession(snapshot, now + (1500 + 300 + 1500) * 1000);
+    const waiting = state.activeSession!;
+    // Não aceita iniciar sem aguardar ou com fase divergente da espera.
+    act(() => {
+      getStore().dispatch({ type: 'session/start-next', snapshot: waiting });
+      getStore().dispatch({
+        type: 'session/start-next',
+        snapshot: { ...waiting, phase: 'foco', pendingPhase: null },
+      });
+    });
+    expect(loadState().state.activeSession?.pendingPhase).toBe('intervalo');
+
+    const intervalStarted = startPendingPhase(waiting, now + 1500 * 1000);
+    act(() => {
+      getStore().dispatch({ type: 'session/start-next', snapshot: intervalStarted });
+    });
+    state = loadState().state;
+    expect(state.activeSession).toMatchObject({
+      phase: 'intervalo',
+      pendingPhase: null,
+      blockIndex: 0,
+      phaseStartedAt: now + 1500 * 1000,
+      heartbeatAt: now + 1500 * 1000,
+    });
+
+    const breakEnd = advanceSession(intervalStarted, now + 1800 * 1000);
+    expect(breakEnd.completed).toBe(false);
+    expect(breakEnd.snapshot.pendingPhase).toBe('foco');
+    expect(breakEnd.snapshot.blockIndex).toBe(1);
+    expect(breakEnd.completedRecords).toEqual([]);
+    act(() => {
+      getStore().dispatch({
+        type: 'session/advance',
+        snapshot: breakEnd.snapshot,
+        records: breakEnd.completedRecords,
+        completed: false,
+      });
+    });
+    state = loadState().state;
+    expect(state.activeSession).toMatchObject({
+      phase: 'foco',
+      pendingPhase: 'foco',
+      blockIndex: 1,
+    });
+
+    const focus2Started = startPendingPhase(breakEnd.snapshot, now + 1800 * 1000);
+    act(() => {
+      getStore().dispatch({ type: 'session/start-next', snapshot: focus2Started });
+    });
+
+    const finalAdvance = advanceSession(focus2Started, now + (1500 + 300 + 1500) * 1000);
     expect(finalAdvance.completed).toBe(true);
-    expect(finalAdvance.completedRecords).toHaveLength(2);
+    expect(finalAdvance.completedRecords).toHaveLength(1);
     act(() => {
       getStore().dispatch({
         type: 'session/advance',
