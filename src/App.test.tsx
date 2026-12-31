@@ -15,7 +15,7 @@ beforeEach(() => {
 });
 
 describe('Shell do app', () => {
-  it('renderiza as quatro seções na barra lateral e inicia no Painel', () => {
+  it('renderiza as cinco seções na barra lateral e inicia no Painel', () => {
     render(<App />);
 
     const nav = screen.getByRole('navigation', { name: 'Seções' });
@@ -25,6 +25,7 @@ describe('Shell do app', () => {
       'page',
     );
     expect(screen.getByRole('button', { name: 'Planejamento' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Checklists' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Estudar' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Registros' })).toBeInTheDocument();
 

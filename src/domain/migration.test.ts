@@ -78,7 +78,7 @@ describe('migração v1 → v2', () => {
 
     const timestamp = new Date(NOW).toISOString();
     const expected: AppState = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       cronogramas: [
         {
           id: 'cron-new',
@@ -86,7 +86,18 @@ describe('migração v1 → v2', () => {
           favorite: false,
           createdAt: timestamp,
           updatedAt: timestamp,
-          disciplines: legacyV1().disciplines as never,
+          disciplines: [
+            {
+              id: 'd1',
+              name: 'Matemática',
+              subtopicsEnabled: true,
+              subtopics: [{ id: 's1', name: 'Álgebra', completed: false }],
+              checklistCompleted: false,
+              timerPreset: { focusMinutes: 30, breakMinutes: 5, pauses: 2 },
+              createdAt: 1000,
+              updatedAt: 2000,
+            },
+          ],
           scheduleEntries: legacyV1().schedule as never,
           goals: [
             { id: 'g1', disciplineId: 'd1', targetMinutes: 600, deadline: '2026-12-31' },

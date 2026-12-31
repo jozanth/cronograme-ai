@@ -241,7 +241,7 @@ describe('Tela Painel', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Painel' })).toBeInTheDocument();
     const alert = screen.getByTestId('panel-alert');
     expect(alert).toHaveTextContent(
-      'Selecione ou crie um cronograma no Painel para acessar Planejamento, Estudar e Registros.',
+      'Selecione ou crie um cronograma no Painel para acessar Planejamento, Checklists, Estudar e Registros.',
     );
     expect(alert.closest('[aria-live="polite"]')).not.toBeNull();
   });
@@ -662,7 +662,7 @@ describe('Tela Painel', () => {
       screen.getByRole('heading', { level: 1, name: 'Painel' }),
     ).toBeInTheDocument();
     expect(screen.getByTestId('panel-alert')).toHaveTextContent(
-      'Selecione ou crie um cronograma no Painel para acessar Planejamento, Estudar e Registros.',
+      'Selecione ou crie um cronograma no Painel para acessar Planejamento, Checklists, Estudar e Registros.',
     );
 
     // Excluir o último cronograma volta ao estado vazio com total zerado.

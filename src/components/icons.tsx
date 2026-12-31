@@ -1,4 +1,4 @@
-import type { SVGProps } from 'react';
+﻿import type { SVGProps } from 'react';
 
 type IconProps = SVGProps<SVGSVGElement>;
 
@@ -14,7 +14,7 @@ function base(props: IconProps) {
   } as const;
 }
 
-/** Ícone de grade/painel (seção Painel). */
+/** Ãcone de grade/painel (seÃ§Ã£o Painel). */
 export function Squares2x2Icon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -27,7 +27,7 @@ export function Squares2x2Icon(props: IconProps) {
   );
 }
 
-/** Ícone de calendário (seção Planejamento). */
+/** Ãcone de calendÃ¡rio (seÃ§Ã£o Planejamento). */
 export function CalendarDaysIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -40,7 +40,7 @@ export function CalendarDaysIcon(props: IconProps) {
   );
 }
 
-/** Ícone de relógio/timer (seção Estudar). */
+/** Ãcone de relÃ³gio/timer (seÃ§Ã£o Estudar). */
 export function ClockIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -53,7 +53,7 @@ export function ClockIcon(props: IconProps) {
   );
 }
 
-/** Ícone de documento/lista (seção Registros). */
+/** Ãcone de documento/lista (seÃ§Ã£o Registros). */
 export function DocumentListIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -66,7 +66,7 @@ export function DocumentListIcon(props: IconProps) {
   );
 }
 
-/** Ícone de menu hambúrguer (abrir gaveta no celular). */
+/** Ãcone de menu hambÃºrguer (abrir gaveta no celular). */
 export function BarsIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -79,7 +79,7 @@ export function BarsIcon(props: IconProps) {
   );
 }
 
-/** Ícone de fechar. */
+/** Ãcone de fechar. */
 export function XMarkIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -88,7 +88,7 @@ export function XMarkIcon(props: IconProps) {
   );
 }
 
-/** Ícone de sol (tema claro). */
+/** Ãcone de sol (tema claro). */
 export function SunIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -101,7 +101,7 @@ export function SunIcon(props: IconProps) {
   );
 }
 
-/** Ícone de lua (tema escuro). */
+/** Ãcone de lua (tema escuro). */
 export function MoonIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -114,7 +114,7 @@ export function MoonIcon(props: IconProps) {
   );
 }
 
-/** Ícone de estrela (favoritar cronograma). */
+/** Ãcone de estrela (favoritar cronograma). */
 export function StarIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -127,7 +127,7 @@ export function StarIcon(props: IconProps) {
   );
 }
 
-/** Ícone de adicionar. */
+/** Ãcone de adicionar. */
 export function PlusIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -136,7 +136,7 @@ export function PlusIcon(props: IconProps) {
   );
 }
 
-/** Ícone de editar. */
+/** Ãcone de editar. */
 export function PencilIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -149,7 +149,7 @@ export function PencilIcon(props: IconProps) {
   );
 }
 
-/** Ícone de remover. */
+/** Ãcone de remover. */
 export function TrashIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -162,7 +162,7 @@ export function TrashIcon(props: IconProps) {
   );
 }
 
-/** Ícone de iniciar (play). */
+/** Ãcone de iniciar (play). */
 export function PlayIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -175,7 +175,7 @@ export function PlayIcon(props: IconProps) {
   );
 }
 
-/** Ícone de encerrar/parar. */
+/** Ãcone de encerrar/parar. */
 export function StopIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -188,7 +188,7 @@ export function StopIcon(props: IconProps) {
   );
 }
 
-/** Ícone de retomar/atualizar. */
+/** Ãcone de retomar/atualizar. */
 export function ArrowPathIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -201,7 +201,7 @@ export function ArrowPathIcon(props: IconProps) {
   );
 }
 
-/** Ícone de alerta. */
+/** Ãcone de alerta. */
 export function ExclamationTriangleIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -214,7 +214,7 @@ export function ExclamationTriangleIcon(props: IconProps) {
   );
 }
 
-/** Ícone de livro caderno (estados vazios). */
+/** Ãcone de livro caderno (estados vazios). */
 export function BookOpenIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -227,7 +227,7 @@ export function BookOpenIcon(props: IconProps) {
   );
 }
 
-/** Ícone de sino (alarme). */
+/** Ãcone de sino (alarme). */
 export function BellIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -235,6 +235,18 @@ export function BellIcon(props: IconProps) {
         strokeLinecap="round"
         strokeLinejoin="round"
         d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"
+      />
+    </svg>
+  );
+}
+/** Ícone de concluído (check em círculo). */
+export function CheckCircleIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
       />
     </svg>
   );

@@ -944,7 +944,7 @@ describe('navegação, seleção e bloqueios', () => {
     });
     expect(screen.getByTestId('view')).toHaveTextContent('painel');
     expect(screen.getByTestId('panel-alert')).toHaveTextContent(
-      'Selecione ou crie um cronograma no Painel para acessar Planejamento, Estudar e Registros.',
+      'Selecione ou crie um cronograma no Painel para acessar Planejamento, Checklists, Estudar e Registros.',
     );
 
     act(() => {

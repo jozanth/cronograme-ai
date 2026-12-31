@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { AppShell, type ShellSection } from './components/AppShell';
 import {
   CalendarDaysIcon,
+  CheckCircleIcon,
   ClockIcon,
   DocumentListIcon,
   Squares2x2Icon,
 } from './components/icons';
 import { ThemeToggle } from './components/ThemeToggle';
 import { Alert } from './components/ui';
+import { ChecklistScreen } from './screens/ChecklistScreen';
 import { EstudarScreen } from './screens/EstudarScreen';
 import { PainelScreen } from './screens/PainelScreen';
 import { PlanejamentoScreen } from './screens/PlanejamentoScreen';
@@ -28,6 +30,12 @@ const SECTIONS: ShellSection[] = [
     icon: CalendarDaysIcon,
   },
   {
+    id: 'checklists',
+    label: 'Checklists',
+    title: 'Checklists',
+    icon: CheckCircleIcon,
+  },
+  {
     id: 'estudar',
     label: 'Estudar',
     title: 'Estudar',
@@ -46,6 +54,8 @@ const SECTION_DESCRIPTIONS: Record<string, string> = {
     'Visão geral dos seus cronogramas, total estudado hoje e acesso rápido a cada planejamento.',
   planejamento:
     'Organize suas disciplinas, monte a grade semanal e defina metas de estudo.',
+  checklists:
+    'Marque os assuntos estudados por disciplina e acompanhe o percentual de conclusão.',
   estudar:
     'Escolha disciplinas do cronograma, configure o timer e registre suas sessões de estudo.',
   registros:
@@ -112,6 +122,8 @@ function AppContent() {
         <PainelScreen />
       ) : current.id === 'planejamento' ? (
         <PlanejamentoScreen />
+      ) : current.id === 'checklists' ? (
+        <ChecklistScreen />
       ) : current.id === 'estudar' ? (
         <EstudarScreen />
       ) : (

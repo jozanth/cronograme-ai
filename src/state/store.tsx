@@ -25,6 +25,7 @@ import {
   saveGoal,
   setCronogramaFavorite as setCronogramaFavoriteInState,
   setSubtopicsEnabled,
+  toggleChecklistItem,
   updateDiscipline,
   updateScheduleEntry,
   updateSubtopic,
@@ -48,7 +49,7 @@ import type {
   ScheduleDraft,
 } from '../domain/validation';
 
-export type AppView = 'painel' | 'planejamento' | 'estudar' | 'registros';
+export type AppView = 'painel' | 'planejamento' | 'checklists' | 'estudar' | 'registros';
 
 export interface NavigationState {
   view: AppView;
@@ -108,6 +109,12 @@ export type AppAction =
       disciplineId: string;
       enabled: boolean;
       now?: number;
+    }
+  | {
+      type: 'checklist/toggle';
+      cronogramaId: string;
+      disciplineId: string;
+      subtopicId?: string;
     }
   | { type: 'schedule/add'; cronogramaId: string; draft: ScheduleDraft; id?: string }
   | { type: 'schedule/update'; cronogramaId: string; id: string; draft: ScheduleDraft }
@@ -318,6 +325,14 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           action.enabled,
           action.now,
         ),
+      );
+    }
+    case 'checklist/toggle': {
+      const cronograma = findCronograma(state, action.cronogramaId);
+      if (!cronograma) return state;
+      return applyCronogramaResult(
+        state,
+        toggleChecklistItem(cronograma, action.disciplineId, action.subtopicId),
       );
     }
     case 'schedule/add': {
@@ -665,6 +680,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     }
     if (
       sectionId !== 'planejamento' &&
+      sectionId !== 'checklists' &&
       sectionId !== 'estudar' &&
       sectionId !== 'registros'
     ) {
@@ -674,7 +690,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const selected = findCronograma(current, selectedId);
     if (!selected) {
       setPanelAlert(
-        'Selecione ou crie um cronograma no Painel para acessar Planejamento, Estudar e Registros.',
+        'Selecione ou crie um cronograma no Painel para acessar Planejamento, Checklists, Estudar e Registros.',
       );
       setNavigation((previous) => ({ ...previous, view: 'painel' }));
       return;

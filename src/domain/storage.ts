@@ -147,6 +147,7 @@ CREATE TABLE IF NOT EXISTS disciplines (
   id TEXT NOT NULL,
   name TEXT NOT NULL,
   subtopics_enabled INTEGER NOT NULL,
+  checklist_completed INTEGER NOT NULL DEFAULT 0,
   subtopics_json TEXT NOT NULL,
   timer_preset_json TEXT NOT NULL,
   created_at REAL NOT NULL,
@@ -258,7 +259,7 @@ function readStateFromDb(db: Database): AppState {
   }>;
   const disciplinesByCronograma = new Map<string, Discipline[]>();
   const disciplineRows = db.selectObjects(
-    `SELECT cronograma_id, id, name, subtopics_enabled, subtopics_json, timer_preset_json,
+    `SELECT cronograma_id, id, name, subtopics_enabled, checklist_completed, subtopics_json, timer_preset_json,
             created_at, updated_at
      FROM disciplines ORDER BY position ASC`,
   ) as Array<{
@@ -266,6 +267,7 @@ function readStateFromDb(db: Database): AppState {
     id: string;
     name: string;
     subtopics_enabled: number;
+    checklist_completed: number | null;
     subtopics_json: string;
     timer_preset_json: string;
     created_at: number;
@@ -273,11 +275,18 @@ function readStateFromDb(db: Database): AppState {
   }>;
   for (const row of disciplineRows) {
     const list = disciplinesByCronograma.get(row.cronograma_id) ?? [];
+    const rawSubtopics = parseJsonColumn<Array<Record<string, unknown>>>(row.subtopics_json, []);
+    const subtopics: Subtopic[] = rawSubtopics.map((sub) => ({
+      id: String(sub.id ?? ''),
+      name: String(sub.name ?? ''),
+      completed: sub.completed === true,
+    }));
     list.push({
       id: row.id,
       name: row.name,
       subtopicsEnabled: Boolean(row.subtopics_enabled),
-      subtopics: parseJsonColumn<Subtopic[]>(row.subtopics_json, []),
+      checklistCompleted: Boolean(row.checklist_completed),
+      subtopics,
       timerPreset: parseJsonColumn<TimerPreset>(row.timer_preset_json, {
         focusMinutes: 25,
         breakMinutes: 5,
@@ -454,13 +463,14 @@ function writeStateToDb(db: Database, state: AppState): void {
       cronograma.disciplines.forEach((discipline, index) => {
         db.exec({
           sql: `INSERT INTO disciplines
-            (cronograma_id, id, name, subtopics_enabled, subtopics_json, timer_preset_json, created_at, updated_at, position)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (cronograma_id, id, name, subtopics_enabled, checklist_completed, subtopics_json, timer_preset_json, created_at, updated_at, position)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           bind: [
             cronograma.id,
             discipline.id,
             discipline.name,
             discipline.subtopicsEnabled ? 1 : 0,
+            discipline.checklistCompleted ? 1 : 0,
             JSON.stringify(discipline.subtopics),
             JSON.stringify(discipline.timerPreset),
             discipline.createdAt,
@@ -609,6 +619,21 @@ function isValidV2Shape(value: unknown): value is AppState {
   return true;
 }
 
+function hasChecklistCompletedColumn(db: Database): boolean {
+  const columns = db.selectObjects('PRAGMA table_info(disciplines)') as Array<{
+    name: string;
+  }>;
+  return columns.some((column) => column.name === 'checklist_completed');
+}
+
+function ensureSchemaVersionMeta(db: Database): void {
+  db.exec({
+    sql: 'INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)',
+    bind: ['schema_version', String(SCHEMA_VERSION)],
+  });
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION};`);
+}
+
 function fallbackInvalidState(warning: string): LoadResult {
   currentDb = openFreshSchemaDb();
   return { state: createInitialState(), warning, notice: null };
@@ -637,21 +662,32 @@ export function loadState(): LoadResult {
       const userVersion = db.selectValue('PRAGMA user_version');
       const integrity = db.selectValue('PRAGMA integrity_check');
       if (integrity !== 'ok') throw new Error('Banco local corrompido.');
-      if (typeof userVersion !== 'number' || userVersion !== SCHEMA_VERSION) {
+      if (typeof userVersion !== 'number' || (userVersion !== SCHEMA_VERSION && userVersion !== 2)) {
         db.close();
         backupRawData(bytesToBase64(storedBytes));
         return fallbackInvalidState(WARNING_UNKNOWN_VERSION);
       }
+      let upgraded = false;
       // Bancos v2 criados antes da ampliação não têm a coluna favorite.
-      let upgradedFavorite = false;
       if (!hasFavoriteColumn(db)) {
         db.exec('ALTER TABLE cronogramas ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;');
-        upgradedFavorite = true;
+        upgraded = true;
+      }
+      // Migração v2 -> v3: adiciona estado de conclusão do checklist.
+      if (!hasChecklistCompletedColumn(db)) {
+        db.exec(
+          'ALTER TABLE disciplines ADD COLUMN checklist_completed INTEGER NOT NULL DEFAULT 0;',
+        );
+        upgraded = true;
+      }
+      if (userVersion !== SCHEMA_VERSION) {
+        ensureSchemaVersionMeta(db);
+        upgraded = true;
       }
       const state = readStateFromDb(db);
       if (!isValidV2Shape(state)) throw new Error('Estado local inválido.');
       currentDb = db;
-      if (upgradedFavorite) persistDatabaseBytes(db);
+      if (upgraded) persistDatabaseBytes(db);
       return { state, warning: null, notice: null };
     } catch {
       try {

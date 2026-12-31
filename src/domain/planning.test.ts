@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import {
   addCronograma,
   addDiscipline,
@@ -7,6 +7,7 @@ import {
   canSwitchCronograma,
   disciplineHasSubtopics,
   findCronograma,
+  getDisciplineChecklistProgress,
   removeDiscipline,
   removeGoal,
   removeScheduleEntry,
@@ -17,6 +18,7 @@ import {
   setCronogramaFavorite,
   setSubtopicsEnabled,
   sortCronogramas,
+  toggleChecklistItem,
   updateDiscipline,
   updateScheduleEntry,
   updateSubtopic,
@@ -72,7 +74,7 @@ describe('cronogramas no estado', () => {
     const now = Date.UTC(2026, 11, 22, 12, 0, 0);
     const result = addCronograma(createInitialState(), { name: '  Faculdade   de Medicina ' }, now, 'c1');
     const state = expectOk(result);
-    expect(state.schemaVersion).toBe(2);
+    expect(state.schemaVersion).toBe(3);
     expect(state.cronogramas).toHaveLength(1);
     expect(state.cronogramas[0]).toEqual({
       id: 'c1',
@@ -153,7 +155,7 @@ describe('cronogramas no estado', () => {
 });
 
 describe('CRUD de disciplinas no cronograma', () => {
-  it('cria disciplina válida com preset padrão e sem subtópicos', () => {
+  it('cria disciplina válida com preset padrão, sem subtópicos e checklist pendente', () => {
     const cronograma = addMath(makeCronograma());
     expect(cronograma.disciplines).toHaveLength(1);
     const created = cronograma.disciplines[0];
@@ -161,6 +163,7 @@ describe('CRUD de disciplinas no cronograma', () => {
     expect(created.name).toBe('Matemática');
     expect(created.subtopics).toEqual([]);
     expect(created.subtopicsEnabled).toBe(false);
+    expect(created.checklistCompleted).toBe(false);
     expect(created.timerPreset).toEqual({ focusMinutes: 25, breakMinutes: 5, pauses: 1 });
     expect(created.createdAt).toBe(1000);
     expect(created.updatedAt).toBe(1000);
@@ -168,7 +171,7 @@ describe('CRUD de disciplinas no cronograma', () => {
 
   it('edita nome da disciplina e rejeita nome vazio ou duplicado', () => {
     let cronograma = addMath(makeCronograma());
-    cronograma = expectOk(addDiscipline(cronograma, { name: 'Física' }, 1000, 'd2'));
+    cronograma = expectOk(addDiscipline(cronograma, { name: 'FÃ­sica' }, 1000, 'd2'));
 
     const edited = expectOk(updateDiscipline(cronograma, 'd1', { name: 'Cálculo' }, 2000));
     expect(edited.disciplines[0].name).toBe('Cálculo');
@@ -178,11 +181,11 @@ describe('CRUD de disciplinas no cronograma', () => {
     expect(empty.ok).toBe(false);
     if (!empty.ok) expect(empty.error).toBe('Informe o nome da disciplina.');
 
-    const duplicate = updateDiscipline(cronograma, 'd1', { name: 'física' }, 3000);
+    const duplicate = updateDiscipline(cronograma, 'd1', { name: 'fÃ­sica' }, 3000);
     expect(duplicate.ok).toBe(false);
     if (!duplicate.ok) expect(duplicate.error).toBe('Já existe uma disciplina com esse nome.');
 
-    const missing = updateDiscipline(cronograma, 'nope', { name: 'Química' });
+    const missing = updateDiscipline(cronograma, 'nope', { name: 'QuÃ­mica' });
     expect(missing).toEqual({ ok: false, error: 'Disciplina não encontrada.' });
   });
 
@@ -221,7 +224,9 @@ describe('subtópicos opcionais', () => {
     expect(disciplineHasSubtopics(cronograma.disciplines[0])).toBe(false);
 
     cronograma = expectOk(addSubtopic(cronograma, 'd1', 'Álgebra', 3000, 's1'));
-    expect(cronograma.disciplines[0].subtopics).toEqual([{ id: 's1', name: 'Álgebra' }]);
+    expect(cronograma.disciplines[0].subtopics).toEqual([
+      { id: 's1', name: 'Álgebra', completed: false },
+    ]);
     expect(disciplineHasSubtopics(cronograma.disciplines[0])).toBe(true);
   });
 
@@ -265,8 +270,8 @@ describe('subtópicos opcionais', () => {
         {
           ...cronograma.disciplines[0],
           id: 'd2',
-          name: 'Física',
-          subtopics: [{ id: 'f1', name: 'Mecânica' }],
+          name: 'FÃ­sica',
+          subtopics: [{ id: 'f1', name: 'MecÃ¢nica' }],
         },
       ],
       scheduleEntries: [
@@ -303,7 +308,7 @@ describe('subtópicos opcionais', () => {
     };
 
     const removed = expectOk(removeSubtopic(cronograma, 'd1', 's1', 4000));
-    expect(removed.disciplines[0].subtopics).toEqual([{ id: 's2', name: 'Geometria' }]);
+    expect(removed.disciplines[0].subtopics).toEqual([{ id: 's2', name: 'Geometria', completed: false }]);
     expect(removed.scheduleEntries[0].subtopicId).toBeUndefined();
     expect(removed.scheduleEntries[1].subtopicId).toBe('s2');
 
@@ -699,12 +704,12 @@ describe('gerenciamento, ordenação e filtro de cronogramas', () => {
     });
     const fisica = makeCronograma({
       id: 'n2',
-      name: 'Física',
+      name: 'FÃ­sica',
       createdAt: '2026-04-01T00:00:00.000Z',
     });
     const quimica = makeCronograma({
       id: 'n3',
-      name: 'Química',
+      name: 'QuÃ­mica',
       createdAt: '2026-02-01T00:00:00.000Z',
     });
     const all = [favoritoZebra, biologia, favoritoAlgebraB, fisica, quimica, favoritoAlgebraA];
@@ -781,5 +786,66 @@ describe('gerenciamento, ordenação e filtro de cronogramas', () => {
       'f2',
     ]);
     expect(sortCronogramas([normal], 'created-desc', 'favoritos')).toEqual([]);
+  });
+});
+
+
+describe('checklist de assuntos por disciplina', () => {
+  it('usa a disciplina como item quando não há subtópicos', () => {
+    let cronograma = addMath(makeCronograma());
+    let progress = getDisciplineChecklistProgress(cronograma.disciplines[0]);
+    expect(progress).toMatchObject({ total: 1, completed: 0, percent: 0 });
+    expect(progress.items[0]).toMatchObject({ label: 'Matemática', completed: false });
+
+    cronograma = expectOk(toggleChecklistItem(cronograma, 'd1'));
+    progress = getDisciplineChecklistProgress(cronograma.disciplines[0]);
+    expect(progress).toMatchObject({ total: 1, completed: 1, percent: 100 });
+    expect(progress.items[0].completed).toBe(true);
+  });
+
+  it('lista subtópicos como itens e calcula percentual', () => {
+    let cronograma = addMath(makeCronograma());
+    cronograma = expectOk(setSubtopicsEnabled(cronograma, 'd1', true));
+    cronograma = expectOk(addSubtopic(cronograma, 'd1', 'Álgebra', 1000, 's1'));
+    cronograma = expectOk(addSubtopic(cronograma, 'd1', 'Geometria', 1000, 's2'));
+
+    let progress = getDisciplineChecklistProgress(cronograma.disciplines[0]);
+    expect(progress.total).toBe(2);
+    expect(progress.completed).toBe(0);
+    expect(progress.percent).toBe(0);
+
+    cronograma = expectOk(toggleChecklistItem(cronograma, 'd1', 's1'));
+    progress = getDisciplineChecklistProgress(cronograma.disciplines[0]);
+    expect(progress.completed).toBe(1);
+    expect(progress.percent).toBe(50);
+    expect(progress.items.find((i) => i.subtopicId === 's1')?.completed).toBe(true);
+    expect(progress.items.find((i) => i.subtopicId === 's2')?.completed).toBe(false);
+  });
+
+  it('não gera itens marcáveis quando subtópicos estão habilitados mas vazios', () => {
+    let cronograma = addMath(makeCronograma());
+    cronograma = expectOk(setSubtopicsEnabled(cronograma, 'd1', true));
+    const progress = getDisciplineChecklistProgress(cronograma.disciplines[0]);
+    expect(progress).toMatchObject({ total: 0, completed: 0, percent: 0, items: [] });
+  });
+
+  it('preserva conclusão ao renomear e remove estado ao excluir subtópico', () => {
+    let cronograma = addMath(makeCronograma());
+    cronograma = expectOk(setSubtopicsEnabled(cronograma, 'd1', true));
+    cronograma = expectOk(addSubtopic(cronograma, 'd1', 'Álgebra', 1000, 's1'));
+    cronograma = expectOk(addSubtopic(cronograma, 'd1', 'Geometria', 1000, 's2'));
+    cronograma = expectOk(toggleChecklistItem(cronograma, 'd1', 's1'));
+
+    cronograma = expectOk(updateSubtopic(cronograma, 'd1', 's1', 'Álgebra I', 2000));
+    let progress = getDisciplineChecklistProgress(cronograma.disciplines[0]);
+    expect(progress.items.find((i) => i.subtopicId === 's1')).toMatchObject({
+      label: 'Álgebra I',
+      completed: true,
+    });
+
+    cronograma = expectOk(removeSubtopic(cronograma, 'd1', 's1'));
+    progress = getDisciplineChecklistProgress(cronograma.disciplines[0]);
+    expect(progress.total).toBe(1);
+    expect(progress.items[0]).toMatchObject({ subtopicId: 's2', completed: false });
   });
 });

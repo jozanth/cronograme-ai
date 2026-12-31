@@ -73,7 +73,8 @@ function sampleState(): AppState {
         id: 'disc-1',
         name: 'Matemática',
         subtopicsEnabled: true,
-        subtopics: [{ id: 'sub-1', name: 'Álgebra' }],
+        checklistCompleted: false,
+        subtopics: [{ id: 'sub-1', name: 'Álgebra', completed: false }],
         timerPreset: { focusMinutes: 30, breakMinutes: 5, pauses: 2 },
         createdAt: 1000,
         updatedAt: 2000,
@@ -141,6 +142,7 @@ function sampleState(): AppState {
         id: 'disc-1',
         name: 'Matemática',
         subtopicsEnabled: false,
+        checklistCompleted: false,
         subtopics: [],
         timerPreset: { focusMinutes: 25, breakMinutes: 5, pauses: 1 },
         createdAt: 5000,
@@ -259,7 +261,7 @@ beforeEach(() => {
   loadState();
 });
 
-describe('armazenamento local SQLite v2', () => {
+describe('armazenamento local SQLite v3', () => {
   it('faz round-trip completo com cronogramas, metas, registros e sessão ativa', () => {
     const state = sampleState();
     expect(saveState(state)).toBe(true);
@@ -273,7 +275,7 @@ describe('armazenamento local SQLite v2', () => {
     expect(result.state.cronogramas.map((item) => item.favorite)).toEqual([true, false]);
   });
 
-  it('abre banco v2 legado sem coluna favorite e adiciona a coluna com padrão falso', async () => {
+  it('abre banco v2 legado sem coluna favorite/checklist e adiciona colunas com padrão falso', async () => {
     const sqlite3 = await initSqlite();
     const db = new sqlite3.oo1.DB(':memory:');
     db.exec(`
@@ -421,20 +423,22 @@ describe('armazenamento local SQLite v2', () => {
 });
 
 describe('migração automática de dados legados v1 no carregamento', () => {
-  it('migra v1 para "Meu cronograma", grava v2, preserva backup e notifica uma vez', () => {
+  it('migra v1 para "Meu cronograma", grava v3, preserva backup e notifica uma vez', () => {
     const raw = JSON.stringify(legacyV1State());
     window.localStorage.setItem(STATE_STORAGE_KEY, raw);
 
     const result = loadState();
     expect(result.warning).toBeNull();
     expect(result.notice).toBe(MIGRATION_NOTICE);
-    expect(result.state.schemaVersion).toBe(2);
+    expect(result.state.schemaVersion).toBe(3);
     expect(result.state.blockTransitionMode).toBe('manual');
     expect(result.state.cronogramas).toHaveLength(1);
 
     const cronograma = result.state.cronogramas[0];
     expect(cronograma.name).toBe('Meu cronograma');
     expect(cronograma.disciplines).toHaveLength(1);
+    expect(cronograma.disciplines[0].checklistCompleted).toBe(false);
+    expect(cronograma.disciplines[0].subtopics[0].completed).toBe(false);
     expect(cronograma.scheduleEntries).toHaveLength(1);
     expect(cronograma.goals).toEqual([
       { id: 'g1', disciplineId: 'd1', targetMinutes: 600, deadline: '2026-12-31' },

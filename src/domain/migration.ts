@@ -240,7 +240,26 @@ export function migrateV1State(
   const now = options.now ?? Date.now();
   const timestamp = new Date(now).toISOString();
 
-  const disciplines = parsed.disciplines as Discipline[];
+  const disciplines = (parsed.disciplines as unknown as Array<Record<string, unknown>>).map((raw) => {
+    const subtopics = Array.isArray(raw.subtopics)
+      ? (raw.subtopics as Array<Record<string, unknown>>).map((sub) => ({
+          id: sub.id as string,
+          name: sub.name as string,
+          completed: sub.completed === true,
+        }))
+      : [];
+    const discipline: Discipline = {
+      id: raw.id as string,
+      name: raw.name as string,
+      subtopicsEnabled: raw.subtopicsEnabled === true,
+      subtopics,
+      checklistCompleted: raw.checklistCompleted === true,
+      timerPreset: raw.timerPreset as TimerPreset,
+      createdAt: (raw.createdAt as number) ?? now,
+      updatedAt: (raw.updatedAt as number) ?? now,
+    };
+    return discipline;
+  });
   const scheduleEntries = parsed.schedule as ScheduleEntry[];
   const goals: Goal[] = (parsed.goals as Array<Record<string, unknown>>).map((raw) => {
     const goal: Goal = {

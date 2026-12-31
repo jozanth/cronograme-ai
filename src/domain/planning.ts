@@ -80,6 +80,7 @@ export function addDiscipline(
     name: normalizeName(input.name),
     subtopicsEnabled: input.subtopicsEnabled ?? false,
     subtopics: [],
+    checklistCompleted: false,
     timerPreset: { ...DEFAULT_TIMER_PRESET },
     createdAt: now,
     updatedAt: now,
@@ -163,7 +164,7 @@ export function addSubtopic(
   const error = validateSubtopicName(name, discipline);
   if (error) return { ok: false, error };
 
-  const subtopic: Subtopic = { id, name: normalizeName(name) };
+  const subtopic: Subtopic = { id, name: normalizeName(name), completed: false };
   const updated: Discipline = {
     ...discipline,
     subtopics: [...discipline.subtopics, subtopic],
@@ -322,6 +323,55 @@ export function removeScheduleEntry(
       scheduleEntries: cronograma.scheduleEntries.filter((entry) => entry.id !== id),
     },
   };
+}
+
+export interface ChecklistItem {
+  id: string;
+  label: string;
+  completed: boolean;
+  /** Quando definido, o item é um subtópico; quando ausente, a disciplina é o item. */
+  subtopicId?: string;
+}
+
+export interface DisciplineChecklistProgress {
+  items: ChecklistItem[];
+  total: number;
+  completed: number;
+  percent: number;
+}
+
+/**
+ * Deriva os itens do checklist e o progresso de uma disciplina.
+ * - com subtópicos: item por subtópico
+ * - sem subtópicos: a própria disciplina é 1 item
+ * - subtópicos habilitados mas lista vazia: sem itens marcáveis (0%)
+ */
+export function getDisciplineChecklistProgress(
+  discipline: Discipline,
+): DisciplineChecklistProgress {
+  let items: ChecklistItem[];
+  if (disciplineHasSubtopics(discipline)) {
+    items = discipline.subtopics.map((subtopic) => ({
+      id: subtopic.id,
+      label: subtopic.name,
+      completed: subtopic.completed === true,
+      subtopicId: subtopic.id,
+    }));
+  } else if (!discipline.subtopicsEnabled) {
+    items = [
+      {
+        id: discipline.id,
+        label: discipline.name,
+        completed: discipline.checklistCompleted === true,
+      },
+    ];
+  } else {
+    items = [];
+  }
+  const total = items.length;
+  const completed = items.filter((item) => item.completed).length;
+  const percent = total === 0 ? 0 : Math.round((completed / total) * 100);
+  return { items, total, completed, percent };
 }
 
 export interface SaveGoalInput extends GoalDraft, GoalScopeDraft {
@@ -516,4 +566,42 @@ export function canSwitchCronograma(
 ): boolean {
   if (!state.activeSession) return true;
   return state.activeSession.cronogramaId === targetId;
+}
+
+/**
+ * Alterna a conclusão de um item do checklist.
+ * - com `subtopicId`: alterna o subtópico
+ * - sem `subtopicId`: alterna o estado da disciplina (item = própria disciplina)
+ */
+export function toggleChecklistItem(
+  cronograma: Cronograma,
+  disciplineId: string,
+  subtopicId?: string,
+): DomainResult<Cronograma> {
+  const discipline = cronograma.disciplines.find((item) => item.id === disciplineId);
+  if (!discipline) return { ok: false, error: 'Disciplina não encontrada.' };
+
+  let updated: Discipline;
+  if (subtopicId) {
+    const subtopic = discipline.subtopics.find((item) => item.id === subtopicId);
+    if (!subtopic) return { ok: false, error: 'Subtópico não encontrado.' };
+    updated = {
+      ...discipline,
+      subtopics: discipline.subtopics.map((item) =>
+        item.id === subtopicId ? { ...item, completed: !item.completed } : item,
+      ),
+    };
+  } else {
+    updated = { ...discipline, checklistCompleted: !discipline.checklistCompleted };
+  }
+
+  return {
+    ok: true,
+    value: {
+      ...cronograma,
+      disciplines: cronograma.disciplines.map((item) =>
+        item.id === disciplineId ? updated : item,
+      ),
+    },
+  };
 }

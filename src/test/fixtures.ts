@@ -17,8 +17,12 @@ import {
   type TimerPreset,
 } from '../domain/types';
 
-export function makeSubtopic(id: string, name: string): Subtopic {
-  return { id, name };
+export function makeSubtopic(
+  id: string,
+  name: string,
+  overrides: Partial<Subtopic> = {},
+): Subtopic {
+  return { id, name, completed: false, ...overrides };
 }
 
 export function makeDiscipline(
@@ -31,6 +35,7 @@ export function makeDiscipline(
     name,
     subtopicsEnabled: false,
     subtopics: [],
+    checklistCompleted: false,
     timerPreset: { ...DEFAULT_TIMER_PRESET },
     createdAt: 1,
     updatedAt: 1,

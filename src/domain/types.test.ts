@@ -6,10 +6,10 @@ import {
 } from './types';
 
 describe('estado inicial do domínio', () => {
-  it('inicia sem cronogramas, sem sessão ativa e com a versão 2 do esquema', () => {
+  it('inicia sem cronogramas, sem sessão ativa e com a versão 3 do esquema', () => {
     const state = createInitialState();
 
-    expect(SCHEMA_VERSION).toBe(2);
+    expect(SCHEMA_VERSION).toBe(3);
     expect(state.schemaVersion).toBe(SCHEMA_VERSION);
     expect(state.cronogramas).toEqual([]);
     expect(state.activeSession).toBeNull();

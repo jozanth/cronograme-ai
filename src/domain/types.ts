@@ -21,6 +21,8 @@ export type BlockTransitionMode = 'manual' | 'automatic';
 export interface Subtopic {
   id: string;
   name: string;
+  /** Indica se o assunto foi concluído no checklist (manual). */
+  completed?: boolean;
 }
 
 /** Preset de timer: duração do foco, do intervalo e quantidade de pausas. */
@@ -40,6 +42,11 @@ export interface Discipline {
   /** Quando falso, a disciplina não usa subtópicos. */
   subtopicsEnabled: boolean;
   subtopics: Subtopic[];
+  /**
+   * Conclusão do checklist quando a disciplina é o próprio item (sem subtópicos).
+   * Ignorado quando há subtópicos cadastrados.
+   */
+  checklistCompleted?: boolean;
   /** Último preset configurado para a disciplina. */
   timerPreset: TimerPreset;
   createdAt: number;
@@ -161,7 +168,7 @@ export interface AppState {
 }
 
 /** Versão atual do esquema de persistência local. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** Preferência inicial e padrão para estados sem o campo. */
 export const DEFAULT_BLOCK_TRANSITION_MODE: BlockTransitionMode = 'manual';
